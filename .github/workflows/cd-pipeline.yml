@@ -177,3 +177,33 @@ jobs:
 
       - name: Upload the frontend
         run: aws s3 sync frontend/dist "s3://$BUCKET/" --delete --exclude "bootstrap/*"
+
+      - name: Check the live page
+        env:
+          SITE: https://sesume.seekeru.tech
+        run: |
+          # nginx keeps serving index.html from its last successful sync, so a deploy that rotates asset
+          # hashes can blank the site while this job stays green. Every asset the served HTML names must
+          # answer, and the timer only picks changes up every five minutes.
+          for attempt in $(seq 1 20); do
+            html=$(curl -fsS "$SITE/?deploy=$GITHUB_SHA" || true)
+            refs=$(printf '%s' "$html" | grep -oE '/assets/[A-Za-z0-9._-]+' | sort -u | tr '\n' ' ')
+            if [ -z "$refs" ]; then
+              echo "attempt $attempt: the live HTML names no assets"
+              sleep 15
+              continue
+            fi
+            broken=""
+            for asset in $refs; do
+              code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "$SITE$asset")
+              [ "$code" = "200" ] || broken="$broken $asset($code)"
+            done
+            if [ -z "$broken" ]; then
+              echo "the live page serves every asset it names"
+              exit 0
+            fi
+            echo "attempt $attempt: the live HTML is behind the deploy, missing:$broken"
+            sleep 15
+          done
+          echo "the live index.html names assets nginx does not serve"
+          exit 1
