@@ -47,6 +47,7 @@
     --shadow-lg: 0 22px 60px -18px rgba(13, 21, 17, 0.32), 0 4px 14px rgba(13, 21, 17, 0.08);
     --sheen: inset 0 1px 0 rgba(255, 255, 255, 0.7);
     --logo-tile: #0d1511;
+    --logo-mark: #f1f6f2;
     --logo-dot: #c7f464;
 }
 
@@ -91,6 +92,7 @@
     --shadow-lg: 0 26px 70px -20px rgba(0, 0, 0, 0.7), 0 4px 16px rgba(0, 0, 0, 0.4);
     --sheen: inset 0 1px 0 rgba(255, 255, 255, 0.06);
     --logo-tile: #c7f464;
+    --logo-mark: #0d1511;
     --logo-dot: #0d1511;
 }
 
@@ -198,12 +200,20 @@ kbd {
     width: 28px;
     height: 28px;
     flex: none;
-    border-radius: 7px;
+    border-radius: 8px;
     box-shadow: var(--shadow-sm);
 }
 
 .logo-tile {
     fill: var(--logo-tile);
+}
+
+.logo-mark {
+    fill: none;
+    stroke: var(--logo-mark);
+    stroke-width: 2.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
 .logo-dot {
