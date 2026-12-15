@@ -123,6 +123,35 @@ export function FileText(props: IconProps) {
     );
 }
 
+export function FilePlus(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z" />
+            <path d="M14 3v6h6" />
+            <path d="M12 13v6" />
+            <path d="M9 16h6" />
+        </Icon>
+    );
+}
+
+export function Folder(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
+        </Icon>
+    );
+}
+
+export function FolderPlus(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
+            <path d="M12 10v6" />
+            <path d="M9 13h6" />
+        </Icon>
+    );
+}
+
 export function Plus(props: IconProps) {
     return (
         <Icon {...props}>
@@ -230,21 +259,26 @@ export function Info(props: IconProps) {
     );
 }
 
-export function PanelLeft(props: IconProps) {
+export function ChevronDown(props: IconProps) {
     return (
         <Icon {...props}>
-            <rect x="3" y="4" width="18" height="16" rx="2" />
-            <path d="M9 4v16" />
+            <path d="m6 9 6 6 6-6" />
         </Icon>
     );
 }
 
-export function Menu(props: IconProps) {
+export function ChevronRight(props: IconProps) {
     return (
         <Icon {...props}>
-            <path d="M4 7h16" />
-            <path d="M4 12h16" />
-            <path d="M4 17h16" />
+            <path d="m9 6 6 6-6 6" />
+        </Icon>
+    );
+}
+
+export function Check(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <path d="m5 12 4.5 4.5L19 7" />
         </Icon>
     );
 }
@@ -252,16 +286,8 @@ export function Menu(props: IconProps) {
 export function X(props: IconProps) {
     return (
         <Icon {...props}>
-            <path d="m6 6 12 12" />
+            <path d="M6 6l12 12" />
             <path d="M18 6 6 18" />
-        </Icon>
-    );
-}
-
-export function ChevronDown(props: IconProps) {
-    return (
-        <Icon {...props}>
-            <path d="m6 9 6 6 6-6" />
         </Icon>
     );
 }

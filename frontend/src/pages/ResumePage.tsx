@@ -1,23 +1,49 @@
 import { type CSSProperties, Fragment, type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { CodeEditor } from "../components/CodeEditor";
+import { CodeEditor, type CodeEditorHandle } from "../components/CodeEditor";
 import { type Command, CommandPalette } from "../components/CommandPalette";
+import { FileTree } from "../components/FileTree";
 import { AlertTriangle, ChevronDown, Code, ExternalLink, Eye, FileText, Info, LogOut, Minus, Monitor, Moon, Plus, Redo, RotateCw, Save, Search, Sparkles, Sun, Trash, Undo, Upload, User, Wand } from "../components/Icons";
 import { Logo } from "../components/Logo";
 import { PdfView } from "../components/PdfView";
 import { ReviewPanel } from "../components/ReviewPanel";
 import { ThemeToggle } from "../components/ThemeToggle";
-import { ApiError, compileLatex, createResume, currentProvider, deleteResume, extractResume, getResume, getResumeReview, keyOnServer, listResumes, loadProvider, logout, type Provider, type ResumeReview, type ResumeSummary, retryRewrite, reviewResume, saveProvider, updateResume } from "../lib/api";
+import {
+    ApiError,
+    compileLatex,
+    createFolder,
+    createResume,
+    currentProvider,
+    deleteResume,
+    extractResume,
+    type Folder,
+    getResume,
+    getResumeReview,
+    keyOnServer,
+    listFolders,
+    listResumes,
+    loadProvider,
+    logout,
+    type Provider,
+    type ResumeReview,
+    type ResumeSummary,
+    retryRewrite,
+    reviewResume,
+    saveProvider,
+    updateResume,
+} from "../lib/api";
 import { isLatex } from "../lib/latex";
 import { replaceLine, type Suggestion } from "../lib/resumeText";
 import { SAMPLE_NAME, SAMPLE_RESUME } from "../lib/sample";
-import { loadTheme, nextTheme, saveTheme, THEME_LABEL, type ThemePref } from "../lib/theme";
+import { DEFAULT_PALETTE, loadPalette, loadTheme, nextTheme, type PaletteId, paletteById, savePalette, saveTheme, THEME_LABEL, type ThemePref } from "../lib/theme";
 import { toLatex } from "../lib/toLatex";
+import { VIM_KEY, VIM_LABEL, VIM_MODE_TEXT, type VimMode } from "../lib/vim";
 
 interface Draft {
     id: string | null;
     name: string;
     text: string;
+    folderId: string | null;
 }
 
 type Panel = "editor" | "pdf" | "review";
@@ -30,9 +56,10 @@ interface Layout {
 const PANELS: Panel[] = ["editor", "pdf", "review"];
 const PANEL_LABEL: Record<Panel, string> = { editor: "Editor", pdf: "PDF", review: "Review" };
 const LAYOUT_KEY = "sesume.layout";
+const TREE_KEY = "sesume.tree";
 const SHOW_SHARE = 0.3;
 const MIN_SHARE = 0.16;
-const EMPTY: Draft = { id: null, name: "", text: "" };
+const EMPTY: Draft = { id: null, name: "", text: "", folderId: null };
 const BURST_MS = 700;
 const MAX_UNDO = 30;
 // AI HERE: mirrors RESUME_MAX_CHARS, which the backend owns. Ceiling: a deployment that raises the env
@@ -118,6 +145,49 @@ function loadLayout(): Layout {
     }
 }
 
+function loadVim(): boolean {
+    try {
+        return localStorage.getItem(VIM_KEY) === "1";
+    } catch {
+        return false;
+    }
+}
+
+function loadTree(): Set<string> {
+    try {
+        const raw = localStorage.getItem(TREE_KEY);
+        const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+        return new Set(Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : []);
+    } catch {
+        return new Set();
+    }
+}
+
+function folderTrail(folders: Folder[], id: string | null): string[] {
+    const map = new Map(folders.map((folder) => [folder.id, folder]));
+    const trail: string[] = [];
+    const seen = new Set<string>();
+    let current = id;
+    while (current !== null && !seen.has(current)) {
+        seen.add(current);
+        const folder = map.get(current);
+        if (!folder) break;
+        trail.push(folder.id);
+        current = folder.parent_id;
+    }
+    return trail;
+}
+
+function addExpanded(current: Set<string>, ids: Iterable<string>): Set<string> {
+    const missing = [...ids].filter((id) => !current.has(id));
+    if (missing.length === 0) return current;
+    return new Set([...current, ...missing]);
+}
+
+function defaultExpanded(folders: Folder[], rows: ResumeSummary[]): string[] {
+    return folders.filter((folder) => folder.parent_id === null && (folders.some((child) => child.parent_id === folder.id) || rows.some((row) => row.folder_id === folder.id))).map((folder) => folder.id);
+}
+
 function normalize(widths: Record<Panel, number>, shown: Record<Panel, boolean>): Record<Panel, number> {
     const visible = PANELS.filter((panel) => shown[panel]);
     const total = visible.reduce((sum, panel) => sum + widths[panel], 0) || 1;
@@ -128,6 +198,9 @@ function normalize(widths: Record<Panel, number>, shown: Record<Panel, boolean>)
 
 export default function ResumePage({ email, offline, onRetry }: { email: string | null; offline: boolean; onRetry: () => void }) {
     const [rows, setRows] = useState<ResumeSummary[]>([]);
+    const [folders, setFolders] = useState<Folder[]>([]);
+    const [tree] = useState(loadTree);
+    const [expanded, setExpanded] = useState<Set<string>>(tree);
     const [draft, setDraft] = useState<Draft>(EMPTY);
     const [saved, setSaved] = useState<{ name: string; text: string } | null>(null);
     const [review, setReview] = useState<ResumeReview | null>(null);
@@ -150,12 +223,18 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
     // AI HERE: compact mode reuses the pane toggles as tabs and keeps the choice in memory, not storage. Upgrade path: persist the mobile pane.
     const [tab, setTab] = useState<Panel>(() => PANELS.find((panel) => layout.shown[panel]) ?? "editor");
     const [theme, setTheme] = useState<ThemePref>(loadTheme);
-    const [palette, setPalette] = useState(false);
+    const [palette, setPalette] = useState<PaletteId>(loadPalette);
+    const [vim, setVim] = useState(loadVim);
+    const [vimMode, setVimMode] = useState<VimMode>("normal");
+    const [commandsOpen, setCommandsOpen] = useState(false);
     const [switcher, setSwitcher] = useState(false);
     const compact = useCompact();
     const burst = useRef(0);
     const columns = useRef<HTMLDivElement>(null);
     const switcherRef = useRef<HTMLDivElement>(null);
+    const titleRef = useRef<HTMLInputElement>(null);
+    const editorRef = useRef<CodeEditorHandle>(null);
+    const defaultedTree = useRef(false);
     const draftRef = useRef<Draft>(EMPTY);
     draftRef.current = draft;
 
@@ -189,6 +268,28 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
         return () => window.clearTimeout(timer);
     }, [layout]);
 
+    useEffect(() => {
+        try {
+            localStorage.setItem(TREE_KEY, JSON.stringify([...expanded]));
+        } catch {
+            return;
+        }
+    }, [expanded]);
+
+    useEffect(() => {
+        if (folders.length === 0) return;
+        const known = new Set(folders.map((folder) => folder.id));
+        const fill = ![...tree].some((id) => known.has(id)) && !defaultedTree.current;
+        if (fill) defaultedTree.current = true;
+        const trail = folderTrail(folders, draft.folderId);
+        setExpanded((current) => {
+            const next = new Set([...current].filter((id) => known.has(id)));
+            if (fill) for (const id of defaultExpanded(folders, rows)) next.add(id);
+            for (const id of trail) next.add(id);
+            return next.size === current.size && [...next].every((id) => current.has(id)) ? current : next;
+        });
+    }, [tree, folders, rows, draft.folderId]);
+
     const resetHistory = useCallback(() => {
         setPast([]);
         setFuture([]);
@@ -203,13 +304,14 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
     const load = useCallback(async () => {
         if (offline) return;
         try {
-            const list = await listResumes();
+            const [list, folderList] = await Promise.all([listResumes(), listFolders()]);
             setError(null);
             setRows(list);
+            setFolders(folderList);
             const idle = draftRef.current.id === null && draftRef.current.text === "";
             if (list.length && idle) {
                 const full = await getResume(list[0].id);
-                setDraft({ id: full.id, name: full.name, text: full.text });
+                setDraft({ id: full.id, name: full.name, text: full.text, folderId: full.folder_id });
                 setSaved({ name: full.name, text: full.text });
             } else if (!list.length) {
                 setSaved(null);
@@ -226,10 +328,12 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
     useEffect(() => {
         if (!switcher) return;
         function down(event: globalThis.PointerEvent) {
+            const target = event.target as Element | null;
+            if (target?.closest(".theme-picker")) return;
             if (!switcherRef.current?.contains(event.target as Node)) setSwitcher(false);
         }
         function key(event: KeyboardEvent) {
-            if (event.key === "Escape") setSwitcher(false);
+            if (event.key === "Escape" && !document.activeElement?.closest(".theme-picker")) setSwitcher(false);
         }
         window.addEventListener("pointerdown", down);
         window.addEventListener("keydown", key);
@@ -242,6 +346,17 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
     useEffect(() => {
         void loadReview(draft.id);
     }, [draft.id, loadReview]);
+
+    function toggleVim() {
+        const next = !vim;
+        setVim(next);
+        setVimMode("normal");
+        try {
+            localStorage.setItem(VIM_KEY, next ? "1" : "0");
+        } catch {
+            return;
+        }
+    }
 
     function togglePanel(panel: Panel) {
         if (compact) {
@@ -351,7 +466,7 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
         function key(event: KeyboardEvent) {
             if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
                 event.preventDefault();
-                setPalette((value) => !value);
+                setCommandsOpen((value) => !value);
                 return;
             }
             const { action, prevent } = shortcut(event, showEditor, dirty, busy);
@@ -375,9 +490,10 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
         setBusy(true);
         setError(null);
         setNotice(null);
+        const folderId = draft.id === null ? draft.folderId : null;
         try {
             const got = await extractResume(file);
-            setDraft({ id: null, name: file.name.replace(/\.pdf$/i, "").slice(0, 80), text: got.text });
+            setDraft({ id: null, name: file.name.replace(/\.pdf$/i, "").slice(0, 80), text: got.text, folderId });
             setSaved(null);
             setPasting(true);
             resetHistory();
@@ -398,13 +514,14 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
         setBusy(true);
         setError(null);
         try {
-            const saved = draft.id ? await updateResume(draft.id, { name, text: draft.text }) : await createResume({ name, text: draft.text });
-            setRows((list) => (draft.id ? list.map((row) => (row.id === saved.id ? saved : row)) : [saved, ...list]));
-            setDraft({ id: saved.id, name: saved.name, text: saved.text });
-            setSaved({ name: saved.name, text: saved.text });
+            const written = draft.id ? await updateResume(draft.id, { name, text: draft.text, folder_id: draft.folderId }) : await createResume({ name, text: draft.text, folder_id: draft.folderId });
+            setRows((list) => (draft.id ? list.map((row) => (row.id === written.id ? written : row)) : [written, ...list]));
+            setDraft({ id: written.id, name: written.name, text: written.text, folderId: written.folder_id });
+            setSaved({ name: written.name, text: written.text });
+            setExpanded((current) => addExpanded(current, folderTrail(folders, written.folder_id)));
             setPasting(false);
             setNotice(null);
-            if (draft.id) await loadReview(saved.id);
+            if (draft.id) await loadReview(written.id);
         } catch (problem) {
             setError(problem instanceof ApiError ? problem.message : "Could not save this resume.");
         } finally {
@@ -419,8 +536,9 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
         setPasting(false);
         try {
             const full = await getResume(id);
-            setDraft({ id: full.id, name: full.name, text: full.text });
+            setDraft({ id: full.id, name: full.name, text: full.text, folderId: full.folder_id });
             setSaved({ name: full.name, text: full.text });
+            setExpanded((current) => addExpanded(current, folderTrail(folders, full.folder_id)));
             resetHistory();
         } catch (problem) {
             setError(problem instanceof ApiError ? problem.message : "Could not open that resume.");
@@ -428,12 +546,27 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
     }
 
     function changeTheme(next: ThemePref) {
-        saveTheme(next);
+        savePalette(DEFAULT_PALETTE);
+        saveTheme(next, DEFAULT_PALETTE);
         setTheme(next);
+        setPalette(DEFAULT_PALETTE);
+    }
+
+    function changePalette(next: PaletteId) {
+        const info = paletteById(next);
+        savePalette(info.id);
+        if (info.id === DEFAULT_PALETTE) {
+            saveTheme(theme, info.id);
+            setPalette(info.id);
+            return;
+        }
+        saveTheme(info.mode, info.id);
+        setTheme(info.mode);
+        setPalette(info.id);
     }
 
     function loadSample() {
-        setDraft({ id: null, name: SAMPLE_NAME, text: SAMPLE_RESUME });
+        setDraft({ id: null, name: SAMPLE_NAME, text: SAMPLE_RESUME, folderId: draft.id === null ? draft.folderId : null });
         setSaved(null);
         resetHistory();
         setPasting(true);
@@ -441,13 +574,45 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
         setNotice("Loaded a sample resume. Save to compile the PDF.");
     }
 
-    function startNew() {
-        setDraft(EMPTY);
+    function startNew(folderId: string | null = null) {
+        setDraft({ ...EMPTY, folderId });
         setSaved(null);
         resetHistory();
         setPasting(false);
         setError(null);
         setNotice(null);
+    }
+
+    function newFileIn(folderId: string | null) {
+        startNew(folderId);
+        if (folderId !== null) setExpanded((current) => addExpanded(current, folderTrail(folders, folderId)));
+        window.requestAnimationFrame(() => {
+            titleRef.current?.focus();
+            titleRef.current?.select();
+        });
+    }
+
+    function toggleFolder(id: string) {
+        setExpanded((current) => {
+            const next = new Set(current);
+            if (next.has(id)) next.delete(id);
+            else next.add(id);
+            return next;
+        });
+    }
+
+    async function makeFolder(name: string, parentId: string | null): Promise<string | null> {
+        setError(null);
+        try {
+            const created = await createFolder({ name, parentId });
+            setFolders((list) => [...list, created]);
+            if (parentId !== null) setExpanded((current) => addExpanded(current, folderTrail(folders, parentId)));
+            return null;
+        } catch (problem) {
+            const message = problem instanceof ApiError ? problem.message : "Could not create that folder.";
+            setError(message);
+            return message;
+        }
     }
 
     function discard() {
@@ -553,9 +718,10 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
     const commands: Command[] = [
         { id: "save", group: "Actions", label: "Save", hint: `${MOD} S`, icon: <Save size={16} />, disabled: busy || !dirty, run: () => void save() },
         { id: "review", group: "Actions", label: "Review resume", icon: <Sparkles size={16} />, disabled: busy || draft.id === null || dirty, run: () => void reviewCurrent() },
+        { id: "vim", group: "Actions", label: "Toggle Vim mode", hint: vim ? "On" : "Off", keywords: "vim modal keyboard editor", icon: <Code size={16} />, run: toggleVim },
     ];
     if (!latex && draft.text.trim() !== "") commands.push({ id: "convert", group: "Actions", label: "Convert to LaTeX", icon: <Wand size={16} />, run: convertToLatex });
-    if (draft.id) commands.push({ id: "new", group: "Actions", label: "New resume", icon: <Plus size={16} />, run: startNew });
+    if (draft.id) commands.push({ id: "new", group: "Actions", label: "New resume", icon: <Plus size={16} />, run: () => startNew() });
     if (empty) commands.push({ id: "sample", group: "Actions", label: "Load sample resume", icon: <FileText size={16} />, disabled: busy, run: loadSample });
     if (draft.id) commands.push({ id: "delete", group: "Actions", label: "Delete resume", icon: <Trash size={16} />, disabled: busy, run: () => void remove() });
     commands.push(email ? { id: "signout", group: "Actions", label: "Sign out", icon: <LogOut size={16} />, run: () => void signOut() } : { id: "signin", group: "Actions", label: "Sign in", icon: <User size={16} />, run: () => window.location.assign("/login") });
@@ -616,19 +782,19 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
                     <Logo />
                 </div>
                 {draft.id && (
-                    <button type="button" className="btn icon quiet" aria-label="New resume" title="+ New" onClick={startNew}>
+                    <button type="button" className="btn icon quiet" aria-label="New resume" title="+ New" onClick={() => startNew()}>
                         <Plus size={16} />
                     </button>
                 )}
                 <div className="rail-foot">
-                    <ThemeToggle pref={theme} onChange={changeTheme} />
+                    <ThemeToggle pref={theme} palette={palette} onModeChange={changeTheme} onPaletteChange={changePalette} />
                     {accountRow}
                 </div>
             </aside>
             <div className="stage">
                 <header className="topbar">
                     <div className="title-wrap" ref={switcherRef}>
-                        <input className="title-input" value={draft.name} maxLength={80} placeholder="Untitled resume" aria-label="Resume name" onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} />
+                        <input ref={titleRef} className="title-input" value={draft.name} maxLength={80} placeholder="Untitled resume" aria-label="Resume name" onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} />
                         <button type="button" className="btn icon quiet title-switch" aria-label="Switch resume" aria-haspopup="menu" aria-expanded={switcher} aria-controls="resume-switcher" onClick={() => setSwitcher((value) => !value)}>
                             <ChevronDown size={14} />
                         </button>
@@ -638,51 +804,10 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
                                     <span>Resumes</span>
                                     <span className="resume-pop-count">{rows.length}</span>
                                 </div>
-                                {draft.id && (
-                                    <button
-                                        type="button"
-                                        className="resume-new"
-                                        role="menuitem"
-                                        onClick={() => {
-                                            startNew();
-                                            setSwitcher(false);
-                                        }}
-                                    >
-                                        <Plus size={14} />+ New
-                                    </button>
-                                )}
-                                <nav className="resume-list" aria-label="Resumes">
-                                    {rows.length === 0 ? (
-                                        <p className="resume-empty">No saved resumes.</p>
-                                    ) : (
-                                        rows.map((row) => (
-                                            <button
-                                                key={row.id}
-                                                type="button"
-                                                className="resume-row"
-                                                role="menuitem"
-                                                aria-current={row.id === draft.id ? "true" : undefined}
-                                                onClick={() => {
-                                                    void open(row.id);
-                                                    setSwitcher(false);
-                                                }}
-                                            >
-                                                <FileText size={14} />
-                                                <span className="resume-name">{row.name}</span>
-                                                {row.id === draft.id && dirty && <span className="resume-dot" title="Unsaved changes" aria-hidden="true" />}
-                                            </button>
-                                        ))
-                                    )}
-                                </nav>
+                                <FileTree folders={folders} rows={rows} activeId={draft.id} dirty={dirty} expanded={expanded} onToggle={toggleFolder} onOpen={(id) => void open(id)} onNewFile={newFileIn} onCreateFolder={makeFolder} onClose={() => setSwitcher(false)} />
                                 {compact && (
                                     <div className="resume-pop-foot">
-                                        <ThemeToggle
-                                            pref={theme}
-                                            onChange={(next) => {
-                                                changeTheme(next);
-                                                setSwitcher(false);
-                                            }}
-                                        />
+                                        <ThemeToggle pref={theme} palette={palette} onModeChange={changeTheme} onPaletteChange={changePalette} />
                                         {accountRow}
                                     </div>
                                 )}
@@ -704,7 +829,7 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
                                 })}
                             </fieldset>
                         )}
-                        <button type="button" className="cmd-trigger" aria-label="Open command palette" aria-keyshortcuts="Control+K Meta+K" onClick={() => setPalette(true)}>
+                        <button type="button" className="cmd-trigger" aria-label="Open command palette" aria-keyshortcuts="Control+K Meta+K" onClick={() => setCommandsOpen(true)}>
                             <Search size={15} />
                             <span className="cmd-label">Jump to</span>
                             <kbd>{MOD} K</kbd>
@@ -771,6 +896,9 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
                                                     Editor
                                                 </span>
                                                 <div className="actions">
+                                                    <button type="button" className="btn quiet vim-toggle" aria-pressed={vim} aria-label={vim ? "Disable Vim mode" : "Enable Vim mode"} title={vim ? "Disable Vim mode" : "Enable Vim mode"} onClick={toggleVim}>
+                                                        VIM
+                                                    </button>
                                                     {!latex && draft.text.trim() !== "" && (
                                                         <button type="button" className="btn quiet convert" aria-label="Convert to LaTeX" title="Convert to LaTeX" onClick={convertToLatex}>
                                                             <Wand size={15} />
@@ -793,6 +921,20 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
                                                         </button>
                                                     )}
                                                 </div>
+                                                {vim && (
+                                                    <button
+                                                        type="button"
+                                                        className={`vim-badge vim-chip vim-${vimMode}`}
+                                                        aria-label="Switch to Vim normal mode"
+                                                        title="Switch to normal mode (Esc)"
+                                                        onClick={() => {
+                                                            setVimMode("normal");
+                                                            editorRef.current?.toNormal();
+                                                        }}
+                                                    >
+                                                        {VIM_MODE_TEXT[vimMode]}
+                                                    </button>
+                                                )}
                                             </div>
                                             {empty ? (
                                                 <div className="pane-body pane-empty">
@@ -842,7 +984,7 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
                                                     </div>
                                                 </div>
                                             ) : (
-                                                <CodeEditor value={draft.text} latex={latex} marks={review?.lines ?? []} suggestions={suggestions} ghost={hover} focus={focus} placeholder="Paste your resume here..." onChange={editText} />
+                                                <CodeEditor ref={editorRef} value={draft.text} latex={latex} marks={review?.lines ?? []} suggestions={suggestions} ghost={hover} focus={focus} placeholder="Paste your resume here..." vim={vim} onVimMode={setVimMode} onUndo={undo} onRedo={redo} onChange={editText} />
                                             )}
                                         </>
                                     )}
@@ -918,6 +1060,7 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
                         <span className={`status-dot ${status.kind}`} aria-hidden="true" />
                         {status.label}
                     </span>
+                    {vim && !compact && <span className={`status-item vim-badge vim-${vimMode}`}>{VIM_LABEL[vimMode]}</span>}
                     <span className="status-item">{latex ? "LaTeX" : "Plain text"}</span>
                     <span className="status-item">{draft.text.length.toLocaleString()} chars</span>
                     <span className="status-item">{words.toLocaleString()} words</span>
@@ -930,7 +1073,7 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
                     </span>
                 </footer>
             </div>
-            <CommandPalette open={palette} commands={commands} onClose={() => setPalette(false)} />
+            <CommandPalette open={commandsOpen} commands={commands} onClose={() => setCommandsOpen(false)} />
         </div>
     );
 }

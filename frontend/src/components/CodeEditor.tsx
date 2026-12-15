@@ -1,10 +1,10 @@
-import { type CSSProperties, type MouseEvent, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent, type MouseEvent, type Ref, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { tokenize } from "../lib/latex";
 import { callByLine, type LineCall, lineOf, type Suggestion } from "../lib/resumeText";
+import { normalCursorFromInsert, pageLineCount, pageRows, type VimMode, type VimPageKey, type VimSession, vimKey, vimKeyAlias, vimPage, vimSession, visualDomRange } from "../lib/vim";
 
-// AI HERE: no soft wrap, so one source line is one visual row and the gutter, hover line and ghost card
-// all compute from the index. Ceiling: a long line needs horizontal scrolling. Upgrade path: measure
-// the layer's line boxes instead.
+// AI HERE: wrapped source measures per-line heights from the mirror layer so the gutter, hover mapping and
+// ghost card follow wrapped lines. Ceiling: every edit reads each line box in the DOM. Upgrade path: CodeMirror 6.
 const LINE_HEIGHT = 22;
 const PAD_TOP = 14;
 
@@ -16,15 +16,65 @@ export interface CodeEditorProps {
     ghost: Suggestion | null;
     focus: { quote: string; n: number } | null;
     placeholder: string;
+    vim: boolean;
+    onVimMode: (mode: VimMode) => void;
+    onUndo: () => void;
+    onRedo: () => void;
     onChange: (value: string) => void;
+    ref?: Ref<CodeEditorHandle>;
 }
 
-export function CodeEditor({ value, latex, marks, suggestions, ghost, focus, placeholder, onChange }: CodeEditorProps) {
+export interface CodeEditorHandle {
+    toNormal: () => void;
+}
+
+interface LineBox {
+    top: number;
+    height: number;
+}
+
+interface PendingSelection {
+    start: number;
+    end: number;
+    direction: "forward" | "backward" | "none";
+    expect: string | null;
+}
+
+function selectionFor(session: VimSession, text: string): PendingSelection {
+    if (session.mode === "visual" || session.mode === "visual-line") {
+        const range = visualDomRange(text, session.mode, session.anchor, session.cursor);
+        return { ...range, expect: text };
+    }
+    const at = Math.max(0, Math.min(session.cursor, text.length));
+    return { start: at, end: at, direction: "none", expect: text };
+}
+
+function applySelection(node: HTMLTextAreaElement, session: VimSession, text: string): void {
+    if (session.mode === "visual" || session.mode === "visual-line") {
+        const range = visualDomRange(text, session.mode, session.anchor, session.cursor);
+        node.setSelectionRange(range.start, range.end, range.direction);
+        return;
+    }
+    const at = Math.max(0, Math.min(session.cursor, text.length));
+    node.setSelectionRange(at, at);
+}
+
+export function CodeEditor({ value, latex, marks, suggestions, ghost, focus, placeholder, vim, onVimMode, onUndo, onRedo, onChange, ref }: CodeEditorProps) {
     const layer = useRef<HTMLPreElement>(null);
     const area = useRef<HTMLTextAreaElement>(null);
     const gutter = useRef<HTMLDivElement>(null);
+    const scroller = useRef<HTMLDivElement>(null);
+    const ghostCard = useRef<HTMLDivElement>(null);
+    const placeGhostRef = useRef<() => void>(() => {});
+    const boxes = useRef<LineBox[]>([]);
+    const styled = useRef(latex);
+    const [metrics, setMetrics] = useState<LineBox[]>([]);
     const seen = useRef(0);
+    const pending = useRef<PendingSelection | null>(null);
+    const pendingTimer = useRef(0);
+    const [session, setSession] = useState<VimSession>(() => vimSession());
     const rows = useMemo(() => value.split("\n"), [value]);
+    useImperativeHandle(ref, () => ({ toNormal }));
     const calls = useMemo(() => callByLine(value, marks), [value, marks]);
     const byLine = useMemo(() => {
         const map = new Map<number, Suggestion>();
@@ -40,13 +90,90 @@ export function CodeEditor({ value, latex, marks, suggestions, ghost, focus, pla
     const shown = ghost ?? hinted;
     const shownLine = ghost ? ghostLine : over === null ? null : hinted ? over : null;
 
+    function placeGhost() {
+        const card = ghostCard.current;
+        const node = area.current;
+        if (!card || !node || shownLine === null) return;
+        const box = boxes.current[shownLine] ?? metrics[shownLine];
+        const top = box ? box.top : PAD_TOP + shownLine * LINE_HEIGHT;
+        const height = box ? box.height : LINE_HEIGHT;
+        const viewTop = node.scrollTop;
+        const viewBottom = viewTop + node.clientHeight;
+        const cardHeight = card.offsetHeight;
+        const gap = 8;
+        let at = top + height;
+        if (at + cardHeight > viewBottom - gap) at = top - cardHeight;
+        if (cardHeight + gap * 2 > node.clientHeight) at = viewTop;
+        else at = Math.max(viewTop + gap, Math.min(at, viewBottom - cardHeight - gap));
+        card.style.top = `${at - viewTop}px`;
+    }
+    placeGhostRef.current = placeGhost;
+
     const sync = useCallback((node: HTMLTextAreaElement) => {
         if (layer.current) {
             layer.current.scrollTop = node.scrollTop;
-            layer.current.scrollLeft = node.scrollLeft;
+            layer.current.scrollLeft = 0;
         }
         if (gutter.current) gutter.current.style.transform = `translateY(${-node.scrollTop}px)`;
-        node.parentElement?.style.setProperty("--scroll", `${node.scrollTop}px`);
+        placeGhostRef.current();
+    }, []);
+
+    const measure = useCallback(() => {
+        const pre = layer.current;
+        const node = area.current;
+        if (!pre || !node || pre.children.length !== rows.length) return;
+        const width = `${node.clientWidth}px`;
+        if (node.clientWidth > 0 && pre.style.width !== width) pre.style.width = width;
+        const preRect = pre.getBoundingClientRect();
+        const next: LineBox[] = [];
+        for (const child of Array.from(pre.children)) {
+            const rect = child.getBoundingClientRect();
+            next.push({ top: rect.top - preRect.top + pre.scrollTop, height: rect.height });
+        }
+        const prev = boxes.current;
+        const modeChanged = styled.current !== latex;
+        styled.current = latex;
+        let changed = modeChanged || prev.length !== next.length;
+        if (!changed) {
+            for (let i = 0; i < next.length; i++) {
+                if (Math.abs(prev[i].top - next[i].top) > 0.5 || Math.abs(prev[i].height - next[i].height) > 0.5) {
+                    changed = true;
+                    break;
+                }
+            }
+        }
+        boxes.current = next;
+        if (changed) setMetrics(next);
+    }, [latex, rows]);
+    const measureRef = useRef(measure);
+    measureRef.current = measure;
+
+    useLayoutEffect(() => {
+        measure();
+    }, [measure]);
+
+    useEffect(() => {
+        const target = scroller.current;
+        const input = area.current;
+        if (!target) return;
+        const observer = new ResizeObserver(() => {
+            measureRef.current();
+            placeGhostRef.current();
+        });
+        observer.observe(target);
+        if (input) observer.observe(input);
+        return () => observer.disconnect();
+    }, []);
+
+    useEffect(() => {
+        if (!document.fonts) return;
+        const handle = () => {
+            measureRef.current();
+            placeGhostRef.current();
+        };
+        void document.fonts.ready.then(handle);
+        document.fonts.addEventListener("loadingdone", handle);
+        return () => document.fonts.removeEventListener("loadingdone", handle);
     }, []);
 
     useLayoutEffect(() => {
@@ -59,25 +186,57 @@ export function CodeEditor({ value, latex, marks, suggestions, ghost, focus, pla
         const at = rows.slice(0, line).reduce((sum, row) => sum + row.length + 1, 0);
         node.focus();
         node.setSelectionRange(at, at + (rows[line]?.length ?? 0));
-        node.scrollTop = Math.max(0, PAD_TOP + line * LINE_HEIGHT - LINE_HEIGHT * 3);
+        const box = boxes.current[line];
+        const top = box ? box.top : PAD_TOP + line * LINE_HEIGHT;
+        const height = box ? box.height : LINE_HEIGHT;
+        const viewTop = node.scrollTop;
+        const viewBottom = viewTop + node.clientHeight;
+        if (top < viewTop || top + height > viewBottom) node.scrollTop = Math.max(0, top - LINE_HEIGHT * 3);
         sync(node);
-    }, [focus, rows, value, sync]);
+    }, [focus, rows, sync, value]);
 
     useLayoutEffect(() => {
         const node = area.current;
         if (ghostLine === null || !node) return;
-        const top = PAD_TOP + ghostLine * LINE_HEIGHT;
-        if (top < node.scrollTop || top + LINE_HEIGHT > node.scrollTop + node.clientHeight - LINE_HEIGHT * 3) {
+        const box = metrics[ghostLine] ?? boxes.current[ghostLine];
+        const top = box ? box.top : PAD_TOP + ghostLine * LINE_HEIGHT;
+        const height = box ? box.height : LINE_HEIGHT;
+        if (top < node.scrollTop || top + height > node.scrollTop + node.clientHeight - LINE_HEIGHT * 3) {
             node.scrollTop = Math.max(0, top - LINE_HEIGHT * 3);
             sync(node);
         }
-    }, [ghostLine, sync]);
+    }, [ghostLine, metrics, sync]);
 
-    function lineAt(event: MouseEvent<HTMLTextAreaElement>): number {
-        const node = event.currentTarget;
-        const offset = event.clientY - node.getBoundingClientRect().top + node.scrollTop - PAD_TOP;
-        return Math.max(0, Math.min(rows.length - 1, Math.floor(offset / LINE_HEIGHT)));
-    }
+    useLayoutEffect(() => {
+        placeGhostRef.current();
+    });
+
+    useLayoutEffect(() => {
+        const next = pending.current;
+        const node = area.current;
+        if (!next || !node) return;
+        if (next.expect !== null && node.value !== next.expect) {
+            pending.current = null;
+            return;
+        }
+        pending.current = null;
+        const start = Math.max(0, Math.min(next.start, node.value.length));
+        const end = Math.max(start, Math.min(next.end, node.value.length));
+        node.setSelectionRange(start, end, next.direction);
+    });
+
+    useEffect(() => () => window.clearTimeout(pendingTimer.current), []);
+
+    useEffect(() => {
+        const node = area.current;
+        const cursor = node ? normalCursorFromInsert(node.value, node.selectionStart) : 0;
+        setSession((current) => ({ ...current, mode: "normal", cursor, anchor: cursor, count: "", operator: "", prefix: "", replace: false }));
+        if (node && vim) node.setSelectionRange(cursor, cursor);
+    }, [vim]);
+
+    useEffect(() => {
+        if (vim) onVimMode(session.mode);
+    }, [onVimMode, session.mode, vim]);
 
     useLayoutEffect(() => {
         if (!import.meta.env.DEV) return;
@@ -86,6 +245,114 @@ export function CodeEditor({ value, latex, marks, suggestions, ghost, focus, pla
         if (node && pre && Math.abs(node.scrollHeight - pre.scrollHeight) > 1) console.warn(`editor layers disagree: textarea ${node.scrollHeight}, layer ${pre.scrollHeight}`);
     });
 
+    function lineAt(event: MouseEvent<HTMLTextAreaElement>): number {
+        const node = event.currentTarget;
+        const list = boxes.current;
+        if (!list.length) return 0;
+        const y = event.clientY - node.getBoundingClientRect().top + node.scrollTop;
+        if (y < list[0].top) return 0;
+        for (let i = 0; i < list.length; i++) {
+            if (y < list[i].top + list[i].height) return i;
+        }
+        return list.length - 1;
+    }
+
+    function queueCaret(at: number) {
+        pending.current = { start: Math.max(0, at), end: Math.max(0, at), direction: "none", expect: null };
+        window.clearTimeout(pendingTimer.current);
+        pendingTimer.current = window.setTimeout(() => {
+            if (pending.current?.expect === null) pending.current = null;
+        }, 0);
+    }
+
+    function toNormal() {
+        const node = area.current;
+        if (!node) return;
+        const text = node.value;
+        const at = session.mode === "insert" ? normalCursorFromInsert(text, node.selectionStart) : session.mode === "normal" ? node.selectionStart : session.cursor;
+        const cursor = Math.max(0, Math.min(at, text.length));
+        setSession((current) => ({ ...current, mode: "normal", cursor, anchor: cursor, count: "", operator: "", prefix: "", replace: false }));
+        node.focus();
+        node.setSelectionRange(cursor, cursor);
+    }
+
+    function pageJump(node: HTMLTextAreaElement, text: string, base: VimSession, key: VimPageKey) {
+        const measured = boxes.current;
+        const lines = measured.length ? pageLineCount(measured, node.scrollTop, node.clientHeight) : pageRows(node.clientHeight, LINE_HEIGHT);
+        const result = vimPage(base, text, key, lines);
+        setSession(result.session);
+        if (result.text !== text) {
+            pending.current = selectionFor(result.session, result.text);
+            onChange(result.text);
+            return;
+        }
+        applySelection(node, result.session, text);
+    }
+
+    function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+        if (!vim) return;
+        const node = event.currentTarget;
+        const text = node.value;
+        if (event.ctrlKey || event.metaKey || event.altKey) {
+            const plainCtrl = event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
+            const key = event.key.toLowerCase();
+            if (plainCtrl && key === "r") {
+                event.preventDefault();
+                event.stopPropagation();
+                if (session.mode !== "normal") return;
+                setSession((current) => ({ ...current, count: "", operator: "", prefix: "", replace: false, anchor: current.cursor }));
+                queueCaret(session.cursor);
+                onRedo();
+                return;
+            }
+            if (session.mode !== "insert" && plainCtrl && (key === "d" || key === "u" || key === "f" || key === "b")) {
+                event.preventDefault();
+                event.stopPropagation();
+                const base = session.mode === "normal" ? { ...session, cursor: node.selectionStart } : session;
+                pageJump(node, text, base, key as VimPageKey);
+            }
+            return;
+        }
+        if (event.nativeEvent.isComposing) return;
+        if (session.mode === "insert") {
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            event.stopPropagation();
+            const caret = normalCursorFromInsert(text, node.selectionStart);
+            setSession((current) => ({ ...current, mode: "normal", cursor: caret, anchor: caret, count: "", operator: "", prefix: "", replace: false }));
+            node.setSelectionRange(caret, caret);
+            return;
+        }
+        if (event.key === "PageUp" || event.key === "PageDown") {
+            event.preventDefault();
+            event.stopPropagation();
+            const base = session.mode === "normal" ? { ...session, cursor: node.selectionStart } : session;
+            pageJump(node, text, base, event.key === "PageUp" ? "b" : "f");
+            return;
+        }
+        const base = session.mode === "normal" ? { ...session, cursor: node.selectionStart } : session;
+        const result = vimKey(base, text, vimKeyAlias(event.key));
+        if (!result.handled) {
+            if (event.key !== "Tab") event.preventDefault();
+            return;
+        }
+        event.preventDefault();
+        if (event.key === "Escape") event.stopPropagation();
+        setSession(result.session);
+        if (result.undo) {
+            if (result.undo === "undo") onUndo();
+            else onRedo();
+            queueCaret(result.session.cursor);
+            return;
+        }
+        if (result.text !== text) {
+            pending.current = selectionFor(result.session, result.text);
+            onChange(result.text);
+            return;
+        }
+        applySelection(node, result.session, text);
+    }
+
     return (
         <div className="editor" style={{ "--line-height": `${LINE_HEIGHT}px`, "--pad-top": `${PAD_TOP}px` } as CSSProperties}>
             <div className="gutter" aria-hidden>
@@ -93,51 +360,55 @@ export function CodeEditor({ value, latex, marks, suggestions, ghost, focus, pla
                     {rows.map((row, index) => {
                         const call = calls.get(index);
                         const touched = shownLine === index;
+                        const box = metrics[index];
                         return (
-                            <div key={`${index}:${row}`} className={`no${call ? ` ${call}` : ""}${touched ? " touched" : ""}`}>
+                            <div key={`${index}:${row}`} className={`no${call ? ` ${call}` : ""}${touched ? " touched" : ""}`} style={box ? { height: box.height } : undefined}>
                                 {index + 1}
                             </div>
                         );
                     })}
                 </div>
             </div>
-            <pre ref={layer} className="layer" aria-hidden>
-                {rows.map((row, index) => {
-                    const call = calls.get(index);
-                    const touched = shownLine === index;
-                    return (
-                        <span key={`${index}:${row}`} className={`line${call ? ` ${call}` : ""}${touched ? " touched" : ""}`}>
-                            {latex
-                                ? tokenize(row).map((token, at) => (
-                                      <span key={`${at}:${token.text}`} className={`tok-${token.kind}`}>
-                                          {token.text}
-                                      </span>
-                                  ))
-                                : row}
-                            {"\n"}
-                        </span>
-                    );
-                })}
-            </pre>
-            <textarea
-                ref={area}
-                className="input"
-                value={value}
-                onChange={(event) => onChange(event.target.value)}
-                onScroll={(event) => sync(event.currentTarget)}
-                onMouseMove={(event) => setOver(lineAt(event))}
-                onMouseLeave={() => setOver(null)}
-                spellCheck={false}
-                wrap="off"
-                placeholder={placeholder}
-                aria-label="Resume source"
-            />
-            {shown && shownLine !== null && (
-                <div className="ghost" aria-hidden style={{ top: `calc(var(--pad-top) + ${shownLine + 1} * var(--line-height) - var(--scroll, 0px))` }}>
-                    <p className="ghost-title">Suggested rewrite</p>
-                    <p>{shown.rewrite}</p>
-                </div>
-            )}
+            <div ref={scroller} className="scroller">
+                <pre ref={layer} className="layer" aria-hidden>
+                    {rows.map((row, index) => {
+                        const call = calls.get(index);
+                        const touched = shownLine === index;
+                        return (
+                            <span key={`${index}:${row}`} className={`line${call ? ` ${call}` : ""}${touched ? " touched" : ""}`}>
+                                {latex
+                                    ? tokenize(row).map((token, at) => (
+                                          <span key={`${at}:${token.text}`} className={`tok-${token.kind}`}>
+                                              {token.text}
+                                          </span>
+                                      ))
+                                    : row}
+                            </span>
+                        );
+                    })}
+                </pre>
+                <textarea
+                    ref={area}
+                    className="input"
+                    value={value}
+                    onChange={(event) => onChange(event.target.value)}
+                    onKeyDown={onKeyDown}
+                    onScroll={(event) => sync(event.currentTarget)}
+                    onMouseMove={(event) => setOver(lineAt(event))}
+                    onMouseLeave={() => setOver(null)}
+                    spellCheck={false}
+                    wrap="soft"
+                    readOnly={vim && session.mode !== "insert"}
+                    placeholder={placeholder}
+                    aria-label="Resume source"
+                />
+                {shown && shownLine !== null && (
+                    <div ref={ghostCard} className="ghost" aria-hidden>
+                        <p className="ghost-title">Suggested rewrite</p>
+                        <p>{shown.rewrite}</p>
+                    </div>
+                )}
+            </div>
         </div>
     );
 }

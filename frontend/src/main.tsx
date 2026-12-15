@@ -3,12 +3,12 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App";
 import ErrorBoundary from "./components/ErrorBoundary";
-import { applyTheme, loadTheme } from "./lib/theme";
+import { applyTheme, loadPalette, loadTheme } from "./lib/theme";
 import "@fontsource-variable/instrument-sans";
 import "@fontsource-variable/jetbrains-mono";
 import "./index.css";
 
-applyTheme(loadTheme());
+applyTheme(loadTheme(), loadPalette());
 
 const root = document.getElementById("root");
 if (!root) throw new Error("root element missing");

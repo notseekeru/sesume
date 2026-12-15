@@ -11,18 +11,34 @@
             href="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2032%2032'%3E%3Crect%20width%3D'32'%20height%3D'32'%20rx%3D'8'%20fill%3D'%230d1511'%2F%3E%3Crect%20x%3D'8'%20y%3D'8.5'%20width%3D'4.6'%20height%3D'15'%20rx%3D'2.3'%20fill%3D'%23c7f464'%2F%3E%3Cpath%20d%3D'M17.2%2011.5H24M17.2%2016H22.5M17.2%2020.5H24'%20fill%3D'none'%20stroke%3D'%23f1f6f2'%20stroke-width%3D'2.8'%20stroke-linecap%3D'round'%2F%3E%3C%2Fsvg%3E"
         />
         <title>sesume</title>
-        <!-- AI HERE: mirrors lib/theme.ts so the paint-ready theme exists before the bundle runs. -->
+        <!-- AI HERE: mirrors lib/theme.ts so the paint-ready theme and palette exist before the bundle runs. -->
         <script>
-            try {
-                const pref = localStorage.getItem("sesume.theme");
-                const dark = pref === "dark" || (pref !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+            (() => {
+                const canvases = {
+                    "tokyo-night": "#16161e",
+                    "catppuccin-mocha": "#181825",
+                    "rose-pine-moon": "#191724",
+                    nord: "#2e3440",
+                    "one-dark": "#21252b",
+                    "gruvbox-dark": "#1d2021",
+                    "solarized-light": "#fdf6e3",
+                    "github-light": "#f6f8fa",
+                };
+                let palette = "proofing";
+                let dark = matchMedia("(prefers-color-scheme: dark)").matches;
+                try {
+                    const pref = localStorage.getItem("sesume.theme");
+                    if (pref === "dark") dark = true;
+                    else if (pref === "light") dark = false;
+                    const saved = localStorage.getItem("sesume.palette");
+                    if (saved && Object.hasOwn(canvases, saved)) palette = saved;
+                } catch {
+                    palette = "proofing";
+                }
                 document.documentElement.dataset.theme = dark ? "dark" : "light";
-                document.querySelector('meta[name="theme-color"]').setAttribute("content", dark ? "#070B09" : "#F2F5F3");
-            } catch {
-                const dark = matchMedia("(prefers-color-scheme: dark)").matches;
-                document.documentElement.dataset.theme = dark ? "dark" : "light";
-                document.querySelector('meta[name="theme-color"]').setAttribute("content", dark ? "#070B09" : "#F2F5F3");
-            }
+                document.documentElement.dataset.palette = palette;
+                document.querySelector('meta[name="theme-color"]').setAttribute("content", palette === "proofing" ? (dark ? "#070B09" : "#F2F5F3") : canvases[palette]);
+            })();
         </script>
     </head>
     <body>

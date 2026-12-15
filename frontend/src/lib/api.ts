@@ -30,14 +30,25 @@ export const logout = () => request<void>("/auth/logout", { method: "POST" });
 // review it generated itself. Ceiling: a guest's review is dropped at the first sign-in. Upgrade path: an
 // endpoint that accepts a client-held review once it can be tied to the text it graded.
 async function adoptLocal(): Promise<void> {
-    for (const row of localRead()) {
+    const mapped = new Map<string, string>();
+    for (const folder of localFolderOrder(localFoldersRead())) {
         try {
-            await request<Resume>("/resumes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: row.name, text: row.text }) });
+            const created = await request<Folder>("/folders", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: folder.name, parentId: folder.parent_id === null ? null : (mapped.get(folder.parent_id) ?? null) }) });
+            mapped.set(folder.id, created.id);
+        } catch {}
+    }
+    for (const row of localRead()) {
+        const folderId = row.folder_id === null ? null : (mapped.get(row.folder_id) ?? null);
+        try {
+            await request<Resume>("/resumes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: row.name, text: row.text, folder_id: folderId }) });
         } catch {
             continue;
         }
         localWrite(localRead().filter((item) => item.id !== row.id));
     }
+    const folders = localFoldersRead();
+    const needed = new Set(localRead().map((row) => row.folder_id));
+    localFoldersWrite(folders.filter((folder) => !mapped.has(folder.id) || needed.has(folder.id) || folders.some((child) => child.parent_id === folder.id)));
 }
 
 export async function login(email: string, password: string): Promise<Account> {
@@ -113,8 +124,22 @@ function llmHeaders(): Record<string, string> {
 export interface ResumeSummary {
     id: string;
     name: string;
+    folder_id: string | null;
     created_at: string;
     updated_at: string;
+}
+
+export interface Folder {
+    id: string;
+    name: string;
+    parent_id: string | null;
+    created_at: string;
+    updated_at: string;
+}
+
+export interface FolderInput {
+    name: string;
+    parentId?: string | null;
 }
 
 export interface Resume extends ResumeSummary {
@@ -186,6 +211,7 @@ interface LocalResume {
     id: string;
     name: string;
     text: string;
+    folder_id: string | null;
     reviewed: string | null;
     review: ResumeReview | null;
     created_at: string;
@@ -198,7 +224,9 @@ function localRead(): LocalResume[] {
     try {
         const raw = localStorage.getItem(LOCAL_KEY);
         const parsed = raw ? (JSON.parse(raw) as unknown) : [];
-        return Array.isArray(parsed) ? (parsed as LocalResume[]) : [];
+        if (!Array.isArray(parsed)) return [];
+        const folderIds = new Set(localFoldersRead().map((folder) => folder.id));
+        return (parsed as LocalResume[]).map((row) => ({ ...row, folder_id: typeof row.folder_id === "string" && folderIds.has(row.folder_id) ? row.folder_id : null }));
     } catch {
         return [];
     }
@@ -215,7 +243,7 @@ function localFind(id: string): LocalResume {
 }
 
 function localSummary(row: LocalResume): ResumeSummary {
-    return { id: row.id, name: row.name, created_at: row.created_at, updated_at: row.updated_at };
+    return { id: row.id, name: row.name, folder_id: row.folder_id, created_at: row.created_at, updated_at: row.updated_at };
 }
 
 function localResume(row: LocalResume): Resume {
@@ -230,6 +258,89 @@ function localSave(row: LocalResume): Resume {
 
 function uid(): string {
     return [...crypto.getRandomValues(new Uint8Array(16))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+const FOLDER_KEY = "sesume.folders";
+const FOLDER_CAP = 20;
+export const FOLDER_NAME_MAX = 80;
+const FOLDER_DEPTH = 4;
+
+function localFoldersRead(): Folder[] {
+    try {
+        const raw = localStorage.getItem(FOLDER_KEY);
+        const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+        return Array.isArray(parsed) ? (parsed as Folder[]) : [];
+    } catch {
+        return [];
+    }
+}
+
+function localFoldersWrite(rows: Folder[]): void {
+    localStorage.setItem(FOLDER_KEY, JSON.stringify(rows));
+}
+
+function cleanFolderName(raw: unknown): string {
+    const name = typeof raw === "string" ? raw.trim() : "";
+    const length = [...name].length;
+    if (length < 1 || length > FOLDER_NAME_MAX) throw new ApiError(422, `A folder name needs 1 to ${FOLDER_NAME_MAX} characters.`);
+    return name;
+}
+
+function folderChain(folders: Folder[], id: string): string[] {
+    const map = new Map(folders.map((folder) => [folder.id, folder]));
+    const chain: string[] = [];
+    const seen = new Set<string>();
+    let current: string | null = id;
+    while (current !== null && !seen.has(current)) {
+        seen.add(current);
+        const folder = map.get(current);
+        if (!folder) break;
+        chain.push(folder.id);
+        current = folder.parent_id;
+    }
+    return chain;
+}
+
+function folderDepth(folders: Folder[], id: string): number {
+    return folderChain(folders, id).length;
+}
+
+function folderHeight(folders: Folder[], id: string): number {
+    const children = folders.filter((folder) => folder.parent_id === id);
+    if (children.length === 0) return 1;
+    return 1 + Math.max(...children.map((child) => folderHeight(folders, child.id)));
+}
+
+function siblingNameTaken(folders: Folder[], name: string, parentId: string | null, exceptId?: string): boolean {
+    return folders.some((folder) => folder.id !== exceptId && folder.parent_id === parentId && folder.name.toLowerCase() === name.toLowerCase());
+}
+
+function localFolderOrder(folders: Folder[]): Folder[] {
+    return [...folders].sort((a, b) => folderDepth(folders, a.id) - folderDepth(folders, b.id));
+}
+
+function localFolderRef(raw: string | null | undefined): string | null {
+    if (raw === null || raw === undefined) return null;
+    if (!localFoldersRead().some((folder) => folder.id === raw)) throw new ApiError(404, "Folder not found");
+    return raw;
+}
+
+if (import.meta.env.DEV) {
+    const sample: Folder[] = [
+        { id: "a", name: "A", parent_id: null, created_at: "", updated_at: "" },
+        { id: "b", name: "B", parent_id: "a", created_at: "", updated_at: "" },
+        { id: "c", name: "C", parent_id: "b", created_at: "", updated_at: "" },
+    ];
+    const checks = [
+        folderChain(sample, "c").join("/") === "c/b/a",
+        folderDepth(sample, "c") === 3,
+        folderHeight(sample, "a") === 3,
+        siblingNameTaken(sample, "b", "a") && !siblingNameTaken(sample, "b", "a", "b"),
+        localFolderOrder([sample[2], sample[1], sample[0]])
+            .map((folder) => folder.id)
+            .join("") === "abc",
+    ];
+    if (checks.includes(false)) console.error("api: self-check failed");
 }
 
 export async function listResumes(): Promise<ResumeSummary[]> {
@@ -248,16 +359,70 @@ export async function extractResume(file: File): Promise<ResumeExtract> {
     return request<ResumeExtract>("/resumes/extract", { method: "POST", body: form });
 }
 
-export async function createResume(input: { name: string; text: string }): Promise<Resume> {
+export async function createResume(input: { name: string; text: string; folder_id?: string | null }): Promise<Resume> {
     if (await signedIn()) return request<Resume>("/resumes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) });
+    const folderId = localFolderRef(input.folder_id);
     if (localRead().length >= MAX_RESUMES) throw new ApiError(409, `You have ${MAX_RESUMES} resumes. Delete one to make room.`);
     const now = new Date().toISOString();
-    return localSave({ id: uid(), name: input.name, text: input.text, reviewed: null, review: null, created_at: now, updated_at: now });
+    return localSave({ id: uid(), name: input.name, text: input.text, folder_id: folderId, reviewed: null, review: null, created_at: now, updated_at: now });
 }
 
-export async function updateResume(id: string, input: { name: string; text: string }): Promise<Resume> {
+export async function updateResume(id: string, input: { name: string; text: string; folder_id?: string | null }): Promise<Resume> {
     if (await signedIn()) return request<Resume>(`/resumes/${id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(input) });
-    return localSave({ ...localFind(id), name: input.name, text: input.text, updated_at: new Date().toISOString() });
+    const folderId = localFolderRef(input.folder_id);
+    return localSave({ ...localFind(id), name: input.name, text: input.text, folder_id: folderId, updated_at: new Date().toISOString() });
+}
+
+export async function listFolders(): Promise<Folder[]> {
+    if (await signedIn()) return request<Folder[]>("/folders");
+    return localFoldersRead();
+}
+
+export async function createFolder(input: FolderInput): Promise<Folder> {
+    if (await signedIn()) return request<Folder>("/folders", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: input.name, parentId: input.parentId ?? null }) });
+    const name = cleanFolderName(input.name);
+    const parentId = input.parentId ?? null;
+    const folders = localFoldersRead();
+    if (parentId !== null) {
+        if (!folders.some((folder) => folder.id === parentId)) throw new ApiError(404, "Parent folder not found");
+        if (folderDepth(folders, parentId) >= FOLDER_DEPTH) throw new ApiError(422, `Folders can only go ${FOLDER_DEPTH} levels deep.`);
+    }
+    if (folders.length >= FOLDER_CAP) throw new ApiError(409, `You have ${FOLDER_CAP} folders. Delete one to make room.`);
+    if (siblingNameTaken(folders, name, parentId)) throw new ApiError(409, "A folder with that name already exists here.");
+    const now = new Date().toISOString();
+    const created: Folder = { id: uid(), name, parent_id: parentId, created_at: now, updated_at: now };
+    localFoldersWrite([...folders, created]);
+    return created;
+}
+
+export async function updateFolder(id: string, input: Partial<FolderInput>): Promise<Folder> {
+    if (await signedIn()) return request<Folder>(`/folders/${id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(input) });
+    const folders = localFoldersRead();
+    const existing = folders.find((folder) => folder.id === id);
+    if (!existing) throw new ApiError(404, "Folder not found");
+    const name = Object.hasOwn(input, "name") ? cleanFolderName(input.name) : existing.name;
+    const parentId = Object.hasOwn(input, "parentId") ? (input.parentId ?? null) : existing.parent_id;
+    if (parentId !== null) {
+        if (!folders.some((folder) => folder.id === parentId)) throw new ApiError(404, "Parent folder not found");
+        const chain = folderChain(folders, parentId);
+        if (chain.includes(id)) throw new ApiError(422, "A folder cannot move inside itself.");
+        if (chain.length + folderHeight(folders, id) > FOLDER_DEPTH) throw new ApiError(422, `Folders can only go ${FOLDER_DEPTH} levels deep.`);
+    }
+    if (siblingNameTaken(folders, name, parentId, id)) throw new ApiError(409, "A folder with that name already exists here.");
+    const updated: Folder = { ...existing, name, parent_id: parentId, updated_at: new Date().toISOString() };
+    localFoldersWrite(folders.map((folder) => (folder.id === id ? updated : folder)));
+    return updated;
+}
+
+export async function deleteFolder(id: string): Promise<void> {
+    if (await signedIn()) return request<void>(`/folders/${id}`, { method: "DELETE" });
+    const folders = localFoldersRead();
+    const folder = folders.find((item) => item.id === id);
+    if (!folder) throw new ApiError(404, "Folder not found");
+    const parentId = folder.parent_id;
+    const now = new Date().toISOString();
+    localFoldersWrite(folders.filter((item) => item.id !== id).map((item) => (item.parent_id === id ? { ...item, parent_id: parentId, updated_at: now } : item)));
+    localWrite(localRead().map((row) => (row.folder_id === id ? { ...row, folder_id: parentId, updated_at: now } : row)));
 }
 
 export async function deleteResume(id: string): Promise<void> {
