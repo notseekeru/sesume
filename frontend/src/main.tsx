@@ -3,7 +3,7 @@ import { createRouter, RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { CrashScreen } from "./components/ErrorBoundary";
-import { watchFavicon } from "./lib/favicon";
+import { applyFavicon } from "./lib/favicon";
 import { applyTheme, loadPalette, loadTheme } from "./lib/theme";
 import "@fontsource-variable/instrument-sans";
 import "@fontsource-variable/jetbrains-mono";
@@ -41,7 +41,7 @@ declare module "@tanstack/react-router" {
 
 const theme = loadTheme();
 applyTheme(theme, loadPalette(theme));
-watchFavicon();
+applyFavicon();
 
 const root = document.getElementById("root");
 if (!root) throw new Error("root element missing");
