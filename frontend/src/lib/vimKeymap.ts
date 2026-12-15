@@ -1,12 +1,12 @@
 import type { VimMode } from "./vim";
 
-export const VIM_KEYMAP_STORAGE_KEY = "sesume.vim.keymap";
-export const VIM_KEYMAP_VERSION = 1;
+const VIM_KEYMAP_STORAGE_KEY = "sesume.vim.keymap";
+const VIM_KEYMAP_VERSION = 1;
 
 export type VimKeymapMode = "normal" | "visual";
-export type VimActionKind = "motion" | "insert" | "operator" | "edit" | "visual" | "page";
+type VimActionKind = "motion" | "insert" | "operator" | "edit" | "visual" | "page";
 
-export const VIM_ACTION_IDS = [
+const VIM_ACTION_IDS = [
     "motion.left",
     "motion.down",
     "motion.up",
@@ -149,7 +149,7 @@ function normalizeToken(part: string): string | null {
     return null;
 }
 
-export function parseBinding(binding: string): string[] {
+function parseBinding(binding: string): string[] {
     const trimmed = binding.trim();
     if (!trimmed) return [];
     const parts = trimmed.split(/\s+/);
@@ -174,7 +174,7 @@ export function parseBinding(binding: string): string[] {
     return tokens;
 }
 
-export function formatBinding(tokens: string[]): string {
+function formatBinding(tokens: string[]): string {
     if (!tokens.length) return "";
     if (tokens.length === 1) return tokens[0];
     if (tokens.every((token) => token.length === 1)) return tokens.join("");
@@ -235,7 +235,7 @@ function bindingsConflict(a: VimActionDef, at: string[], b: VimActionDef, bt: st
     return !(shortTokens.length === 1 && repeated && shortDef.kind === "operator");
 }
 
-export function keymapConflicts(keymap: VimKeymap): Partial<Record<VimActionId, VimActionId>> {
+function keymapConflicts(keymap: VimKeymap): Partial<Record<VimActionId, VimActionId>> {
     const conflicts: Partial<Record<VimActionId, VimActionId>> = {};
     const entries = VIM_ACTIONS.map((def) => ({ def, tokens: bindingTokens(keymap, def.id) }));
     for (let i = 0; i < entries.length; i++) {

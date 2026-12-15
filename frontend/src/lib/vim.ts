@@ -2,9 +2,9 @@ import { bindingTokens, DEFAULT_VIM_KEYMAP, VIM_ACTIONS, type VimActionDef, type
 
 export type VimMode = "normal" | "insert" | "visual" | "visual-line";
 
-export type VimOperator = "" | "d" | "c" | "y";
+type VimOperator = "" | "d" | "c" | "y";
 
-export interface VimRegister {
+interface VimRegister {
     text: string;
     linewise: boolean;
 }
@@ -277,12 +277,12 @@ const ALIAS_ACTIONS: Record<string, VimActionId> = {
     End: "motion.lineEnd",
 };
 
-export function vimKeyAlias(key: string, keymap: VimKeymap = DEFAULT_VIM_KEYMAP): string {
+function vimKeyAlias(key: string, keymap: VimKeymap = DEFAULT_VIM_KEYMAP): string {
     const action = ALIAS_ACTIONS[key];
     return action ? (keymap[action] ?? DEFAULT_VIM_KEYMAP[action]) : key;
 }
 
-export function pageMotion(text: string, cursor: number, rows: number, up: boolean): Motion {
+function pageMotion(text: string, cursor: number, rows: number, up: boolean): Motion {
     const cur = clampCursor(text, cursor);
     const line = lineIndexAt(text, cur);
     const step = Math.max(1, rows);

@@ -137,7 +137,7 @@ export interface Folder {
     updated_at: string;
 }
 
-export interface FolderInput {
+interface FolderInput {
     name: string;
     parentId?: string | null;
 }
@@ -146,7 +146,7 @@ export interface Resume extends ResumeSummary {
     text: string;
 }
 
-export interface ResumeExtract {
+interface ResumeExtract {
     text: string;
     pages: number;
     truncated: boolean;
@@ -159,18 +159,18 @@ export interface ReviewLevel {
     move: string;
 }
 
-export interface ReviewSection {
+interface ReviewSection {
     name: string;
     call: string;
     note: string;
 }
 
-export interface ReviewRewrite {
+interface ReviewRewrite {
     source: string;
     rewrite: string;
 }
 
-export interface ReviewLine {
+interface ReviewLine {
     text: string;
     call: "weak" | "safe" | "strong";
 }
@@ -186,7 +186,7 @@ export interface ResumeReview {
     created_at: string;
 }
 
-export interface ReviewStatus {
+interface ReviewStatus {
     status: "queued" | "done" | "failed";
     error: string | null;
 }
@@ -305,12 +305,6 @@ function folderDepth(folders: Folder[], id: string): number {
     return folderChain(folders, id).length;
 }
 
-function folderHeight(folders: Folder[], id: string): number {
-    const children = folders.filter((folder) => folder.parent_id === id);
-    if (children.length === 0) return 1;
-    return 1 + Math.max(...children.map((child) => folderHeight(folders, child.id)));
-}
-
 function siblingNameTaken(folders: Folder[], name: string, parentId: string | null, exceptId?: string): boolean {
     return folders.some((folder) => folder.id !== exceptId && folder.parent_id === parentId && folder.name.toLowerCase() === name.toLowerCase());
 }
@@ -334,7 +328,6 @@ if (import.meta.env.DEV) {
     const checks = [
         folderChain(sample, "c").join("/") === "c/b/a",
         folderDepth(sample, "c") === 3,
-        folderHeight(sample, "a") === 3,
         siblingNameTaken(sample, "b", "a") && !siblingNameTaken(sample, "b", "a", "b"),
         localFolderOrder([sample[2], sample[1], sample[0]])
             .map((folder) => folder.id)
@@ -393,36 +386,6 @@ export async function createFolder(input: FolderInput): Promise<Folder> {
     const created: Folder = { id: uid(), name, parent_id: parentId, created_at: now, updated_at: now };
     localFoldersWrite([...folders, created]);
     return created;
-}
-
-export async function updateFolder(id: string, input: Partial<FolderInput>): Promise<Folder> {
-    if (await signedIn()) return request<Folder>(`/folders/${id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(input) });
-    const folders = localFoldersRead();
-    const existing = folders.find((folder) => folder.id === id);
-    if (!existing) throw new ApiError(404, "Folder not found");
-    const name = Object.hasOwn(input, "name") ? cleanFolderName(input.name) : existing.name;
-    const parentId = Object.hasOwn(input, "parentId") ? (input.parentId ?? null) : existing.parent_id;
-    if (parentId !== null) {
-        if (!folders.some((folder) => folder.id === parentId)) throw new ApiError(404, "Parent folder not found");
-        const chain = folderChain(folders, parentId);
-        if (chain.includes(id)) throw new ApiError(422, "A folder cannot move inside itself.");
-        if (chain.length + folderHeight(folders, id) > FOLDER_DEPTH) throw new ApiError(422, `Folders can only go ${FOLDER_DEPTH} levels deep.`);
-    }
-    if (siblingNameTaken(folders, name, parentId, id)) throw new ApiError(409, "A folder with that name already exists here.");
-    const updated: Folder = { ...existing, name, parent_id: parentId, updated_at: new Date().toISOString() };
-    localFoldersWrite(folders.map((folder) => (folder.id === id ? updated : folder)));
-    return updated;
-}
-
-export async function deleteFolder(id: string): Promise<void> {
-    if (await signedIn()) return request<void>(`/folders/${id}`, { method: "DELETE" });
-    const folders = localFoldersRead();
-    const folder = folders.find((item) => item.id === id);
-    if (!folder) throw new ApiError(404, "Folder not found");
-    const parentId = folder.parent_id;
-    const now = new Date().toISOString();
-    localFoldersWrite(folders.filter((item) => item.id !== id).map((item) => (item.parent_id === id ? { ...item, parent_id: parentId, updated_at: now } : item)));
-    localWrite(localRead().map((row) => (row.folder_id === id ? { ...row, folder_id: parentId, updated_at: now } : row)));
 }
 
 export async function deleteResume(id: string): Promise<void> {

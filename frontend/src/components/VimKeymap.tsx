@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DEFAULT_VIM_KEYMAP, findKeymapConflict, isValidBinding, VIM_ACTIONS, type VimActionDef, type VimActionId, type VimKeymap as VimKeymapConfig, vimEventToken } from "../lib/vimKeymap";
 
-export interface VimKeymapProps {
+interface VimKeymapProps {
     open: boolean;
     keymap: VimKeymapConfig;
     onChange: (keymap: VimKeymapConfig) => void;
@@ -68,23 +68,19 @@ export function VimKeymap({ open, keymap, onChange, onReset, onClose }: VimKeyma
                 return;
             }
             if (capturing) {
+                if (event.key === "Shift" || event.key === "Control" || event.key === "Alt" || event.key === "Meta") return;
+                event.preventDefault();
+                event.stopPropagation();
                 if (event.key === "Tab") {
                     setCapturing(null);
                     setConflict(null);
                     return;
                 }
-                if (event.key === "Shift" || event.key === "Control" || event.key === "Alt" || event.key === "Meta") return;
                 const plainCtrl = event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
                 const plain = !event.ctrlKey && !event.metaKey && !event.altKey;
                 if (!plainCtrl && !plain) return;
                 const token = vimEventToken(event.key, plainCtrl);
-                if (!token) {
-                    event.preventDefault();
-                    return;
-                }
-                event.preventDefault();
-                event.stopPropagation();
-                if (!isValidBinding(token)) return;
+                if (!token || !isValidBinding(token)) return;
                 const otherId = findKeymapConflict(keymap, capturing, token);
                 if (otherId) {
                     setConflict({ actionId: capturing, otherId });

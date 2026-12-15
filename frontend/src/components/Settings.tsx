@@ -7,8 +7,9 @@ import "../settings.css";
 const MODES: ThemePref[] = ["system", "light", "dark"];
 const MODE_ICONS: Record<ThemePref, typeof Monitor> = { system: Monitor, light: Sun, dark: Moon };
 
-export interface SettingsProps {
+interface SettingsProps {
     open: boolean;
+    covered: boolean;
     onClose: () => void;
     pref: ThemePref;
     palette: PaletteId;
@@ -25,7 +26,7 @@ export interface SettingsProps {
     onSignOut: () => void;
 }
 
-export function Settings({ open, onClose, pref, palette, onModeChange, onPaletteChange, vim, onToggleVim, onEditKeymap, explorer, onToggleExplorer, onResetLayout, email, onSignIn, onSignOut }: SettingsProps) {
+export function Settings({ open, covered, onClose, pref, palette, onModeChange, onPaletteChange, vim, onToggleVim, onEditKeymap, explorer, onToggleExplorer, onResetLayout, email, onSignIn, onSignOut }: SettingsProps) {
     const panel = useRef<HTMLDivElement>(null);
     const backdrop = useRef<HTMLDivElement>(null);
     const baseId = useId();
@@ -40,7 +41,7 @@ export function Settings({ open, onClose, pref, palette, onModeChange, onPalette
     }, [open]);
 
     useEffect(() => {
-        if (!open) return;
+        if (!open || covered) return;
         const onMouseDown = (event: MouseEvent) => {
             if (event.target !== backdrop.current) return;
             event.preventDefault();
@@ -80,7 +81,7 @@ export function Settings({ open, onClose, pref, palette, onModeChange, onPalette
             document.removeEventListener("mousedown", onMouseDown);
             document.removeEventListener("keydown", onKeyDown);
         };
-    }, [open, onClose]);
+    }, [open, covered, onClose]);
 
     if (!open) return null;
 

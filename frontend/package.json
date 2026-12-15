@@ -8,7 +8,8 @@
         "build": "tsc --noEmit -p tsconfig.json && vite build",
         "typecheck": "tsc --noEmit -p tsconfig.json",
         "contrast": "node scripts/palette-contrast.mjs",
-        "lint": "biome check . --fix --unsafe",
+        "lint": "biome check . --fix --unsafe && node scripts/palette-contrast.mjs",
+        "audit": "npm audit",
         "preview": "vite preview"
     },
     "dependencies": {

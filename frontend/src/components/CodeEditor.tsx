@@ -5,7 +5,7 @@ import { normalCursorFromInsert, pageLineCount, pageRows, type VimMode, type Vim
 import { actionForKeymapToken, DEFAULT_VIM_KEYMAP, keymapMode, type VimActionId, type VimKeymap, vimEventToken } from "../lib/vimKeymap";
 
 // AI HERE: wrapped source measures per-line heights from the mirror layer so the gutter, hover mapping and
-// ghost card follow wrapped lines. Ceiling: every edit reads each line box in the DOM. Upgrade path: CodeMirror 6.
+// ghost card follow wrapped lines. Ceiling: every edit reads each line box in the DOM. Upgrade path: CodeMirror.
 const LINE_HEIGHT = 22;
 const PAD_TOP = 14;
 
@@ -16,7 +16,7 @@ const PAGE_KEYS: Partial<Record<VimActionId, VimPageKey>> = {
     "page.fullUp": "b",
 };
 
-export interface CodeEditorProps {
+interface CodeEditorProps {
     value: string;
     latex: boolean;
     marks: { text: string; call: LineCall }[];

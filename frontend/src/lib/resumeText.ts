@@ -41,7 +41,7 @@ export interface Suggestion {
     rewrite: string;
 }
 
-export interface QuotedLine {
+interface QuotedLine {
     text: string;
     call: LineCall;
 }

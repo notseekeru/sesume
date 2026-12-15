@@ -1,12 +1,12 @@
-export const DOCUMENT = "\\documentclass";
+const DOCUMENT = "\\documentclass";
 
 export function isLatex(text: string): boolean {
     return text.includes(DOCUMENT);
 }
 
-export type LatexKind = "plain" | "command" | "comment" | "math";
+type LatexKind = "plain" | "command" | "comment" | "math";
 
-export interface LatexToken {
+interface LatexToken {
     text: string;
     kind: LatexKind;
 }

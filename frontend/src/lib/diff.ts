@@ -1,6 +1,6 @@
-export type DiffKind = "same" | "remove" | "add";
+type DiffKind = "same" | "remove" | "add";
 
-export interface DiffPart {
+interface DiffPart {
     kind: DiffKind;
     text: string;
 }

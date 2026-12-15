@@ -12,7 +12,7 @@ export interface Command {
     run: () => void;
 }
 
-export interface CommandPaletteProps {
+interface CommandPaletteProps {
     open: boolean;
     commands: Command[];
     onClose: () => void;

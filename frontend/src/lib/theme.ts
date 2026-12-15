@@ -1,6 +1,6 @@
 export type ThemePref = "system" | "light" | "dark";
 export type PaletteId = "vscode-dark-modern" | "proofing" | "tokyo-night" | "catppuccin-mocha" | "rose-pine-moon" | "nord" | "one-dark" | "gruvbox-dark" | "solarized-light" | "github-dark" | "macos-dark" | "github-light";
-export type PaletteSwatches = [string, string, string] | [string, string, string, string];
+type PaletteSwatches = [string, string, string] | [string, string, string, string];
 
 export interface Palette {
     id: PaletteId;
@@ -13,7 +13,7 @@ export interface Palette {
 export const THEME_LABEL: Record<ThemePref, string> = { system: "Auto", light: "Light", dark: "Dark" };
 
 export const DEFAULT_PALETTE: PaletteId = "proofing";
-export const INITIAL_PALETTE: PaletteId = "vscode-dark-modern";
+const INITIAL_PALETTE: PaletteId = "vscode-dark-modern";
 
 export const PALETTES: Palette[] = [
     { id: "vscode-dark-modern", label: "VS Code Dark Modern", mode: "dark", swatches: ["#1f1f1f", "#0078d4", "#89d185"], canvas: "#181818" },

@@ -784,10 +784,7 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
             label: "Edit Vim keymap",
             keywords: "vim bindings remap keys",
             icon: <Keyboard size={16} />,
-            run: () => {
-                setSettingsOpen(false);
-                setKeymapOpen(true);
-            },
+            run: () => setKeymapOpen(true),
         },
         { id: "settings", group: "Actions", label: "Open settings", keywords: "preferences options configuration appearance account", icon: <Gear size={16} />, run: openSettings },
     ];
@@ -806,7 +803,7 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
         });
     }
     commands.push({ id: "explorer", group: "Panes", label: "Toggle file explorer", hint: `${MOD} B`, keywords: "files sidebar tree explorer", icon: <FolderIcon size={16} />, run: toggleExplorer });
-    if (!compact) commands.push({ id: "reset-layout", group: "Panes", label: "Reset pane layout", icon: <RotateCw size={16} />, run: () => setLayout(DEFAULT_LAYOUT) });
+    if (!compact) commands.push({ id: "reset-layout", group: "Panes", label: "Reset pane layout", icon: <RotateCw size={16} />, run: resetLayout });
     for (const row of rows) {
         if (row.id === draft.id) continue;
         commands.push({ id: `open-${row.id}`, group: "Resumes", label: row.name, hint: "Open", icon: <FileText size={16} />, run: () => void open(row.id) });
@@ -860,8 +857,12 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
                     </button>
                 )}
                 <div className="rail-foot">
-                    <ThemeToggle pref={theme} palette={palette} onModeChange={changeTheme} onPaletteChange={changePalette} />
-                    {accountRow}
+                    {!compact && (
+                        <>
+                            <ThemeToggle pref={theme} palette={palette} onModeChange={changeTheme} onPaletteChange={changePalette} />
+                            {accountRow}
+                        </>
+                    )}
                     <button type="button" className="btn icon quiet" aria-label="Settings" aria-haspopup="dialog" aria-expanded={settingsOpen} title="Settings" onClick={openSettings}>
                         <Gear size={16} />
                     </button>
@@ -1192,6 +1193,7 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
             <VimKeymap open={keymapOpen} keymap={keymap} onChange={changeKeymap} onReset={resetKeymap} onClose={() => setKeymapOpen(false)} />
             <Settings
                 open={settingsOpen}
+                covered={keymapOpen}
                 onClose={() => setSettingsOpen(false)}
                 pref={theme}
                 palette={palette}
@@ -1199,11 +1201,8 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
                 onPaletteChange={changePalette}
                 vim={vim}
                 onToggleVim={toggleVim}
-                onEditKeymap={() => {
-                    setSettingsOpen(false);
-                    setKeymapOpen(true);
-                }}
-                explorer={explorerOpen}
+                onEditKeymap={() => setKeymapOpen(true)}
+                explorer={compact ? drawerOpen : explorerOpen}
                 onToggleExplorer={toggleExplorer}
                 onResetLayout={resetLayout}
                 email={email}

@@ -7,7 +7,7 @@ import { ChevronDown, RotateCw, Sparkles } from "./Icons";
 const LEVEL_LABEL: Record<string, string> = { intern: "Intern", junior: "Junior", mid: "Mid-level", senior: "Senior", staff: "Staff", principal: "Principal" };
 const CALL_LABEL: Record<string, string> = { passes: "Passes", close: "Close", fails: "Fails" };
 
-export interface ReviewPanelProps {
+interface ReviewPanelProps {
     review: ResumeReview | null;
     busy: boolean;
     error: string | null;
