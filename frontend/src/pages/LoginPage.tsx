@@ -1,4 +1,6 @@
 import { type FormEvent, useState } from "react";
+import { Link } from "react-router-dom";
+import { Logo } from "../components/Logo";
 import { ApiError, login, register } from "../lib/api";
 
 export default function LoginPage() {
@@ -22,36 +24,65 @@ export default function LoginPage() {
     }
 
     return (
-        <main className="welcome auth">
-            <form className="welcome-card auth-card" onSubmit={(event) => void submit(event)}>
-                <h1>{creating ? "Create an account" : "Sign in"}</h1>
-                <label className="hint" htmlFor="email">
-                    Email
-                </label>
-                <input id="email" className="field" type="email" autoComplete="email" required maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} />
-                <label className="hint" htmlFor="password">
-                    Password
-                </label>
-                <input id="password" className="field" type="password" autoComplete={creating ? "new-password" : "current-password"} required minLength={creating ? 8 : undefined} maxLength={200} value={password} onChange={(event) => setPassword(event.target.value)} />
-                {error && (
-                    <p className="alert" role="alert">
-                        {error}
-                    </p>
-                )}
-                <button type="submit" className="btn primary" disabled={busy}>
-                    {creating ? "Create account" : "Sign in"}
-                </button>
-                <button
-                    type="button"
-                    className="btn link"
-                    onClick={() => {
-                        setCreating(!creating);
-                        setError(null);
-                    }}
-                >
-                    {creating ? "I already have an account" : "Create an account"}
-                </button>
-            </form>
+        <main className="auth-shell">
+            <section className="auth-art">
+                <div className="brand auth-brand">
+                    <Logo />
+                    <span className="brand-name">sesume</span>
+                </div>
+                <div className="auth-hero">
+                    <h2>Write the resume you would hire.</h2>
+                    <p className="auth-sub">A calm desk for the draft, the preview, and the review. Your words stay yours.</p>
+                    <div className="auth-sheet" aria-hidden="true">
+                        <span className="sheet-bar strong" />
+                        <span className="sheet-bar" />
+                        <span className="sheet-bar short" />
+                        <span className="sheet-bar" />
+                        <span className="sheet-bar accent" />
+                        <span className="sheet-bar short" />
+                        <span className="sheet-ticks" />
+                    </div>
+                </div>
+                <p className="auth-foot">LaTeX in, PDF out. A second read before you send.</p>
+            </section>
+            <section className="auth-panel">
+                <Link to="/" className="auth-brand-inline">
+                    <Logo />
+                    <span className="brand-name">sesume</span>
+                </Link>
+                <form className="auth-card" onSubmit={(event) => void submit(event)}>
+                    <h1>{creating ? "Create an account" : "Sign in"}</h1>
+                    <label className="hint" htmlFor="email">
+                        Email
+                    </label>
+                    <input id="email" className="field" type="email" autoComplete="email" required maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} />
+                    <label className="hint" htmlFor="password">
+                        Password
+                    </label>
+                    <input id="password" className="field" type="password" autoComplete={creating ? "new-password" : "current-password"} required minLength={creating ? 8 : undefined} maxLength={200} value={password} onChange={(event) => setPassword(event.target.value)} />
+                    {error && (
+                        <p className="alert" role="alert">
+                            {error}
+                        </p>
+                    )}
+                    <button type="submit" className="btn primary" disabled={busy}>
+                        {creating ? "Create account" : "Sign in"}
+                    </button>
+                    <button
+                        type="button"
+                        className="btn link"
+                        onClick={() => {
+                            setCreating(!creating);
+                            setError(null);
+                        }}
+                    >
+                        {creating ? "I already have an account" : "Create an account"}
+                    </button>
+                </form>
+                <Link to="/" className="btn quiet auth-back">
+                    Back to the editor
+                </Link>
+            </section>
         </main>
     );
 }

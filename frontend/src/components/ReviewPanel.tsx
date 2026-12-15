@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { PROVIDER_MAX, type Provider, type ResumeReview, type ReviewLevel } from "../lib/api";
+import { wordDiff } from "../lib/diff";
 import type { Suggestion } from "../lib/resumeText";
+import { ChevronDown, RotateCw, Sparkles } from "./Icons";
 
 const LEVEL_LABEL: Record<string, string> = { intern: "Intern", junior: "Junior", mid: "Mid-level", senior: "Senior", staff: "Staff", principal: "Principal" };
 const CALL_LABEL: Record<string, string> = { passes: "Passes", close: "Close", fails: "Fails" };
@@ -26,29 +28,38 @@ export interface ReviewPanelProps {
 
 export function ReviewPanel({ review, busy, error, dirty, saved, provider, storedKey, account, onProvider, onReview, onApply, onRetry, onDismiss, onFocusLine, onHover, suggestions }: ReviewPanelProps) {
     const open = suggestions;
+    const helper = busy ? null : !saved ? "Save the resume first." : dirty ? "Save changes first." : null;
 
     return (
         <div className="review">
-            <div className="actions">
-                <button type="button" className="btn primary" disabled={!saved || busy || dirty} onClick={onReview}>
+            <div className="review-head">
+                <button type="button" className="btn primary review-go" disabled={!saved || busy || dirty} onClick={onReview}>
+                    <Sparkles size={14} />
                     {busy ? "Reviewing..." : review ? "Re-review" : "Review resume"}
                 </button>
+                {helper && <p className="hint">{helper}</p>}
             </div>
 
             {error && (
-                <p className="hint" role="alert">
+                <p className="hint error" role="alert">
                     {error}
                 </p>
             )}
 
             {review === null ? (
                 <div className="empty">
-                    <p className="hint">No review yet.</p>
+                    <span className="empty-badge" aria-hidden="true">
+                        <Sparkles size={16} />
+                    </span>
+                    <p className="empty-title">No review yet.</p>
+                    <p className="hint">Get a verdict, level-by-level notes, and line rewrites.</p>
                 </div>
             ) : (
                 <>
-                    {review.stale && <p className="hint">Read the version before your last save. Re-review to match the page.</p>}
-                    <p className="verdict">{review.verdict}</p>
+                    {review.stale && <p className="stale-note">Read the version before your last save. Re-review to match the page.</p>}
+                    <div className="verdict-card">
+                        <p className="verdict">{review.verdict}</p>
+                    </div>
                     <Ladder key={review.created_at} review={review} />
 
                     <section className="block">
@@ -67,8 +78,9 @@ export function ReviewPanel({ review, busy, error, dirty, saved, provider, store
                                             if (!event.currentTarget.contains(event.relatedTarget as Node | null)) onHover(null);
                                         }}
                                     >
-                                        <p className="was">{line.source}</p>
-                                        <p className="now">{line.rewrite}</p>
+                                        <p className="diff">
+                                            {wordDiff(line.source, line.rewrite).map((part, index) => (part.kind === "same" ? <span key={`${index}:${part.text}`}>{part.text}</span> : part.kind === "remove" ? <del key={`${index}:${part.text}`}>{part.text}</del> : <ins key={`${index}:${part.text}`}>{part.text}</ins>))}
+                                        </p>
                                         <div className="actions">
                                             <button
                                                 type="button"
@@ -80,7 +92,8 @@ export function ReviewPanel({ review, busy, error, dirty, saved, provider, store
                                             >
                                                 Apply
                                             </button>
-                                            <button type="button" className="btn" disabled={busy || review.stale} onClick={() => onRetry(line.source)}>
+                                            <button type="button" className="btn outline" disabled={busy || review.stale} onClick={() => onRetry(line.source)}>
+                                                <RotateCw size={14} />
                                                 Retry
                                             </button>
                                             <button type="button" className="btn quiet" onClick={() => onDismiss(line.source)}>
@@ -112,11 +125,16 @@ export function ReviewPanel({ review, busy, error, dirty, saved, provider, store
             )}
 
             <details className="provider">
-                <summary>Reviewer provider</summary>
-                <p className="hint">{account ? "The key is encrypted and stored on your account." : "The key stays in this tab and is gone on reload."}</p>
-                <input className="field" aria-label="Base URL" placeholder="Base URL, e.g. https://api.openai.com/v1" maxLength={PROVIDER_MAX.baseUrl} value={provider.baseUrl} onChange={(event) => onProvider({ ...provider, baseUrl: event.target.value })} />
-                <input className="field" aria-label="Model" placeholder="Model" maxLength={PROVIDER_MAX.model} value={provider.model} onChange={(event) => onProvider({ ...provider, model: event.target.value })} />
-                <input className="field" type="password" aria-label="API key" placeholder={storedKey && !provider.key ? "Saved, type to replace" : "API key"} maxLength={PROVIDER_MAX.key} value={provider.key} onChange={(event) => onProvider({ ...provider, key: event.target.value })} />
+                <summary>
+                    <span>Reviewer provider</span>
+                    <ChevronDown size={14} />
+                </summary>
+                <div className="provider-body">
+                    <p className="hint">{account ? "The key is encrypted and stored on your account." : "The key stays in this tab and is gone on reload."}</p>
+                    <input className="field" aria-label="Base URL" placeholder="Base URL, e.g. https://api.openai.com/v1" maxLength={PROVIDER_MAX.baseUrl} value={provider.baseUrl} onChange={(event) => onProvider({ ...provider, baseUrl: event.target.value })} />
+                    <input className="field" aria-label="Model" placeholder="Model" maxLength={PROVIDER_MAX.model} value={provider.model} onChange={(event) => onProvider({ ...provider, model: event.target.value })} />
+                    <input className="field" type="password" aria-label="API key" placeholder={storedKey && !provider.key ? "Saved, type to replace" : "API key"} maxLength={PROVIDER_MAX.key} value={provider.key} onChange={(event) => onProvider({ ...provider, key: event.target.value })} />
+                </div>
             </details>
         </div>
     );
@@ -143,7 +161,7 @@ function Ladder({ review }: { review: ResumeReview }) {
                             setFocus(level.level);
                         }}
                     >
-                        <span className={`dot ${level.call}`} aria-hidden />
+                        <span className={`dot ${level.call}`} aria-hidden="true" />
                         {LEVEL_LABEL[level.level] ?? level.level}
                         <em>{CALL_LABEL[level.call] ?? level.call}</em>
                     </button>
@@ -171,7 +189,7 @@ function Rung({ level }: { level: ReviewLevel }) {
             <header>
                 <strong>{LEVEL_LABEL[level.level] ?? level.level}</strong>
                 <span className={`level ${level.call}`}>
-                    <span className={`dot ${level.call}`} aria-hidden />
+                    <span className={`dot ${level.call}`} aria-hidden="true" />
                     {CALL_LABEL[level.call] ?? level.call}
                 </span>
             </header>

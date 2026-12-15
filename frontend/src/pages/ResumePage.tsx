@@ -1,6 +1,8 @@
 import { type CSSProperties, Fragment, type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { CodeEditor } from "../components/CodeEditor";
+import { type Command, CommandPalette } from "../components/CommandPalette";
+import { AlertTriangle, ChevronDown, Code, ExternalLink, Eye, FileText, Info, LogOut, Minus, Monitor, Moon, Plus, Redo, RotateCw, Save, Search, Sparkles, Sun, Trash, Undo, Upload, User, Wand } from "../components/Icons";
 import { Logo } from "../components/Logo";
 import { PdfView } from "../components/PdfView";
 import { ReviewPanel } from "../components/ReviewPanel";
@@ -8,6 +10,8 @@ import { ThemeToggle } from "../components/ThemeToggle";
 import { ApiError, compileLatex, createResume, currentProvider, deleteResume, extractResume, getResume, getResumeReview, keyOnServer, listResumes, loadProvider, logout, type Provider, type ResumeReview, type ResumeSummary, retryRewrite, reviewResume, saveProvider, updateResume } from "../lib/api";
 import { isLatex } from "../lib/latex";
 import { replaceLine, type Suggestion } from "../lib/resumeText";
+import { SAMPLE_NAME, SAMPLE_RESUME } from "../lib/sample";
+import { loadTheme, nextTheme, saveTheme, THEME_LABEL, type ThemePref } from "../lib/theme";
 import { toLatex } from "../lib/toLatex";
 
 interface Draft {
@@ -49,6 +53,7 @@ const DEFAULT_LAYOUT: Layout = {
 };
 
 const COMPACT_QUERY = "(max-width: 900px)";
+const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
 
 type ShortcutEvent = { metaKey: boolean; ctrlKey: boolean; key: string; shiftKey: boolean };
 type ShortcutIntent = { action: "save" | "undo" | "redo" | null; prevent: boolean };
@@ -144,9 +149,13 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
     const [layout, setLayout] = useState<Layout>(loadLayout);
     // AI HERE: compact mode reuses the pane toggles as tabs and keeps the choice in memory, not storage. Upgrade path: persist the mobile pane.
     const [tab, setTab] = useState<Panel>(() => PANELS.find((panel) => layout.shown[panel]) ?? "editor");
+    const [theme, setTheme] = useState<ThemePref>(loadTheme);
+    const [palette, setPalette] = useState(false);
+    const [switcher, setSwitcher] = useState(false);
     const compact = useCompact();
     const burst = useRef(0);
     const columns = useRef<HTMLDivElement>(null);
+    const switcherRef = useRef<HTMLDivElement>(null);
     const draftRef = useRef<Draft>(EMPTY);
     draftRef.current = draft;
 
@@ -158,6 +167,16 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
     const empty = !pasting && draft.text.trim() === "";
     const mass = visible.reduce((sum, panel) => sum + layout.widths[panel], 0) || 1;
     const share = (panel: Panel) => (layout.widths[panel] / mass) * 100;
+    const pairShare = (left: Panel, right: Panel) => {
+        const pair = layout.widths[left] + layout.widths[right];
+        return Math.round((layout.widths[left] / pair) * 100);
+    };
+    const minPair = (left: Panel, right: Panel) => {
+        const pair = layout.widths[left] + layout.widths[right];
+        return Math.round((Math.min(MIN_SHARE * mass, pair / 2) / pair) * 100);
+    };
+    const words = draft.text.trim() ? draft.text.trim().split(/\s+/).length : 0;
+    const status = busy ? { kind: "busy", label: "Working" } : dirty ? { kind: "dirty", label: "Unsaved changes" } : draft.id === null ? { kind: "draft", label: "Draft" } : { kind: "saved", label: "Saved" };
 
     useEffect(() => {
         const timer = window.setTimeout(() => {
@@ -205,6 +224,22 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
     }, [load]);
 
     useEffect(() => {
+        if (!switcher) return;
+        function down(event: globalThis.PointerEvent) {
+            if (!switcherRef.current?.contains(event.target as Node)) setSwitcher(false);
+        }
+        function key(event: KeyboardEvent) {
+            if (event.key === "Escape") setSwitcher(false);
+        }
+        window.addEventListener("pointerdown", down);
+        window.addEventListener("keydown", key);
+        return () => {
+            window.removeEventListener("pointerdown", down);
+            window.removeEventListener("keydown", key);
+        };
+    }, [switcher]);
+
+    useEffect(() => {
         void loadReview(draft.id);
     }, [draft.id, loadReview]);
 
@@ -223,6 +258,20 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
                 widths[panel] = SHOW_SHARE;
             }
             return { shown, widths: normalize(widths, shown) };
+        });
+    }
+
+    function resetLayout() {
+        setLayout((current) => ({ shown: current.shown, widths: normalize(DEFAULT_LAYOUT.widths, current.shown) }));
+    }
+
+    function nudge(direction: number, left: Panel, right: Panel) {
+        setLayout((current) => {
+            const pair = current.widths[left] + current.widths[right];
+            const floor = Math.min(MIN_SHARE * mass, pair / 2);
+            const step = pair * 0.02;
+            const at = Math.min(pair - floor, Math.max(floor, current.widths[left] + direction * step));
+            return { ...current, widths: { ...current.widths, [left]: at, [right]: pair - at } };
         });
     }
 
@@ -300,6 +349,11 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
 
     useEffect(() => {
         function key(event: KeyboardEvent) {
+            if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+                event.preventDefault();
+                setPalette((value) => !value);
+                return;
+            }
             const { action, prevent } = shortcut(event, showEditor, dirty, busy);
             if (!prevent) return;
             if ((action === "undo" || action === "redo") && (event.target as HTMLElement | null)?.tagName === "INPUT") return;
@@ -371,6 +425,20 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
         } catch (problem) {
             setError(problem instanceof ApiError ? problem.message : "Could not open that resume.");
         }
+    }
+
+    function changeTheme(next: ThemePref) {
+        saveTheme(next);
+        setTheme(next);
+    }
+
+    function loadSample() {
+        setDraft({ id: null, name: SAMPLE_NAME, text: SAMPLE_RESUME });
+        setSaved(null);
+        resetHistory();
+        setPasting(true);
+        setError(null);
+        setNotice("Loaded a sample resume. Save to compile the PDF.");
     }
 
     function startNew() {
@@ -482,191 +550,387 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
         }, 600);
     }
 
+    const commands: Command[] = [
+        { id: "save", group: "Actions", label: "Save", hint: `${MOD} S`, icon: <Save size={16} />, disabled: busy || !dirty, run: () => void save() },
+        { id: "review", group: "Actions", label: "Review resume", icon: <Sparkles size={16} />, disabled: busy || draft.id === null || dirty, run: () => void reviewCurrent() },
+    ];
+    if (!latex && draft.text.trim() !== "") commands.push({ id: "convert", group: "Actions", label: "Convert to LaTeX", icon: <Wand size={16} />, run: convertToLatex });
+    if (draft.id) commands.push({ id: "new", group: "Actions", label: "New resume", icon: <Plus size={16} />, run: startNew });
+    if (empty) commands.push({ id: "sample", group: "Actions", label: "Load sample resume", icon: <FileText size={16} />, disabled: busy, run: loadSample });
+    if (draft.id) commands.push({ id: "delete", group: "Actions", label: "Delete resume", icon: <Trash size={16} />, disabled: busy, run: () => void remove() });
+    commands.push(email ? { id: "signout", group: "Actions", label: "Sign out", icon: <LogOut size={16} />, run: () => void signOut() } : { id: "signin", group: "Actions", label: "Sign in", icon: <User size={16} />, run: () => window.location.assign("/login") });
+    for (const panel of PANELS) {
+        commands.push({
+            id: `pane-${panel}`,
+            group: "Panes",
+            label: compact ? `Switch to ${PANEL_LABEL[panel]}` : layout.shown[panel] ? `Hide ${PANEL_LABEL[panel]}` : `Show ${PANEL_LABEL[panel]}`,
+            icon: panel === "editor" ? <Code size={16} /> : panel === "pdf" ? <Eye size={16} /> : <Sparkles size={16} />,
+            run: () => togglePanel(panel),
+        });
+    }
+    if (!compact) commands.push({ id: "reset-layout", group: "Panes", label: "Reset pane layout", icon: <RotateCw size={16} />, run: () => setLayout(DEFAULT_LAYOUT) });
+    for (const row of rows) {
+        if (row.id === draft.id) continue;
+        commands.push({ id: `open-${row.id}`, group: "Resumes", label: row.name, hint: "Open", icon: <FileText size={16} />, run: () => void open(row.id) });
+    }
+    commands.push({
+        id: "theme",
+        group: "Appearance",
+        label: "Switch theme",
+        hint: THEME_LABEL[theme],
+        keywords: "theme dark light auto appearance",
+        icon: theme === "system" ? <Monitor size={16} /> : theme === "light" ? <Sun size={16} /> : <Moon size={16} />,
+        run: () => changeTheme(nextTheme(theme)),
+    });
+
     const signOut = async () => {
         await logout().catch(() => undefined);
         window.location.assign("/");
     };
 
+    const accountRow = email ? (
+        <button
+            type="button"
+            className="switcher-row account"
+            title={email}
+            aria-label={`Sign out (${email})`}
+            onClick={() => {
+                setSwitcher(false);
+                void signOut();
+            }}
+        >
+            <LogOut size={15} />
+            <span>Sign out</span>
+        </button>
+    ) : (
+        <Link className="switcher-row" to="/login" aria-label="Sign in" onClick={() => setSwitcher(false)}>
+            <User size={15} />
+            <span>Sign in</span>
+        </Link>
+    );
+
     return (
         <div className="studio">
-            <header className="masthead">
-                <div className="brand">
+            <aside className="rail">
+                <div className="rail-brand">
                     <Logo />
-                    <span className="brand-name">sesume</span>
                 </div>
-                <nav className="tabs" aria-label="Resumes">
-                    {rows.map((row) => (
-                        <button key={row.id} type="button" className={row.id === draft.id ? "tab on" : "tab"} onClick={() => void open(row.id)}>
-                            {row.name}
-                        </button>
-                    ))}
-                    {draft.id && (
-                        <button type="button" className="tab new" onClick={startNew}>
-                            + New
-                        </button>
-                    )}
-                </nav>
-                <fieldset className="seg" aria-label="Panes">
-                    <legend className="sr">Panes</legend>
-                    {PANELS.map((panel) => {
-                        const on = compact ? tab === panel : layout.shown[panel];
-                        return (
-                            <button key={panel} type="button" className={on ? "on" : ""} aria-pressed={on} onClick={() => togglePanel(panel)}>
-                                {PANEL_LABEL[panel]}
-                            </button>
-                        );
-                    })}
-                </fieldset>
-                <div className="actions">
-                    <ThemeToggle />
-                    {email ? (
-                        <button type="button" className="btn quiet" title={email} onClick={() => void signOut()}>
-                            Sign out
-                        </button>
-                    ) : (
-                        <Link className="btn" to="/login">
-                            Sign in
-                        </Link>
-                    )}
-                    {draft.id ? (
-                        <button type="button" className="btn" disabled={busy} onClick={() => void remove()}>
-                            Delete
-                        </button>
-                    ) : (
-                        <button type="button" className="btn discard" disabled={busy} onClick={discard}>
-                            {dirty ? "Discard" : "Cancel"}
-                        </button>
-                    )}
-                    {!showEditor && (
-                        <button type="button" className="btn primary save" disabled={busy || !dirty} title="Save (Ctrl/Cmd+S)" aria-keyshortcuts="Control+S Meta+S" onClick={() => void save()}>
-                            {busy ? "Saving..." : "Save"}
-                        </button>
-                    )}
-                </div>
-            </header>
-
-            {offline && (
-                <p className="hint" role="alert">
-                    Cannot reach the server. Nothing saved has been lost.{" "}
-                    <button type="button" className="btn link" onClick={onRetry}>
-                        Retry
+                {draft.id && (
+                    <button type="button" className="btn icon quiet" aria-label="New resume" title="+ New" onClick={startNew}>
+                        <Plus size={16} />
                     </button>
-                </p>
-            )}
-
-            {(error || notice) && !offline && (
-                <p className="hint" role={error ? "alert" : "status"}>
-                    {error ?? notice}
-                </p>
-            )}
-
-            <div className="columns" ref={columns}>
-                {visible.map((panel, index) => (
-                    <Fragment key={panel}>
-                        {index > 0 && <div className="splitter" aria-hidden="true" onPointerDown={(event) => startResize(event, visible[index - 1], panel)} />}
-                        <section className="pane" style={{ "--share": `${share(panel)}%` } as CSSProperties}>
-                            {panel === "editor" && (
-                                <>
-                                    <div className="pane-bar">
-                                        <input className="name" value={draft.name} maxLength={80} placeholder="Untitled resume" aria-label="Resume name" onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} />
-                                        <div className="actions">
-                                            {!latex && draft.text.trim() !== "" && (
-                                                <button type="button" className="btn quiet" onClick={convertToLatex}>
-                                                    Convert to LaTeX
-                                                </button>
-                                            )}
-                                            <button type="button" className="btn quiet" disabled={busy || past.length === 0} title="Undo (Ctrl/Cmd+Z)" aria-keyshortcuts="Control+Z Meta+Z" onClick={undo}>
-                                                Undo
-                                            </button>
-                                            <button type="button" className="btn quiet" disabled={busy || future.length === 0} title="Redo (Ctrl/Cmd+Shift+Z)" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z" onClick={redo}>
-                                                Redo
-                                            </button>
-                                            <button type="button" className="btn primary save" disabled={busy || !dirty} title="Save (Ctrl/Cmd+S)" aria-keyshortcuts="Control+S Meta+S" onClick={() => void save()}>
-                                                {busy ? "Saving..." : "Save"}
-                                            </button>
-                                        </div>
-                                    </div>
-                                    {empty ? (
-                                        <div className="pane-body pane-empty">
-                                            <label
-                                                className={dropping ? "dropzone dropping" : "dropzone"}
-                                                onDragOver={(event) => {
-                                                    event.preventDefault();
-                                                    setDropping(true);
-                                                }}
-                                                onDragLeave={(event) => {
-                                                    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false);
-                                                }}
-                                                onDrop={(event) => {
-                                                    event.preventDefault();
-                                                    setDropping(false);
-                                                    void pick(event.dataTransfer.files?.[0]);
+                )}
+                <div className="rail-foot">
+                    <ThemeToggle pref={theme} onChange={changeTheme} />
+                    {accountRow}
+                </div>
+            </aside>
+            <div className="stage">
+                <header className="topbar">
+                    <div className="title-wrap" ref={switcherRef}>
+                        <input className="title-input" value={draft.name} maxLength={80} placeholder="Untitled resume" aria-label="Resume name" onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} />
+                        <button type="button" className="btn icon quiet title-switch" aria-label="Switch resume" aria-haspopup="menu" aria-expanded={switcher} aria-controls="resume-switcher" onClick={() => setSwitcher((value) => !value)}>
+                            <ChevronDown size={14} />
+                        </button>
+                        {switcher && (
+                            <div id="resume-switcher" className="resume-pop" role="menu" aria-label="Resumes">
+                                <div className="resume-pop-head">
+                                    <span>Resumes</span>
+                                    <span className="resume-pop-count">{rows.length}</span>
+                                </div>
+                                {draft.id && (
+                                    <button
+                                        type="button"
+                                        className="resume-new"
+                                        role="menuitem"
+                                        onClick={() => {
+                                            startNew();
+                                            setSwitcher(false);
+                                        }}
+                                    >
+                                        <Plus size={14} />+ New
+                                    </button>
+                                )}
+                                <nav className="resume-list" aria-label="Resumes">
+                                    {rows.length === 0 ? (
+                                        <p className="resume-empty">No saved resumes.</p>
+                                    ) : (
+                                        rows.map((row) => (
+                                            <button
+                                                key={row.id}
+                                                type="button"
+                                                className="resume-row"
+                                                role="menuitem"
+                                                aria-current={row.id === draft.id ? "true" : undefined}
+                                                onClick={() => {
+                                                    void open(row.id);
+                                                    setSwitcher(false);
                                                 }}
                                             >
-                                                <span className="dropzone-title">{dropping ? "Drop it" : busy ? "Reading the PDF..." : "Drop PDF"}</span>
-                                                <input
-                                                    type="file"
-                                                    className="sr"
-                                                    accept="application/pdf,.pdf"
-                                                    disabled={busy}
-                                                    onChange={(event) => {
-                                                        const file = event.target.files?.[0];
-                                                        event.target.value = "";
-                                                        void pick(file);
-                                                    }}
-                                                />
-                                            </label>
-                                            <button type="button" className="btn link paste" disabled={busy} onClick={() => setPasting(true)}>
-                                                Paste resume instead
+                                                <FileText size={14} />
+                                                <span className="resume-name">{row.name}</span>
+                                                {row.id === draft.id && dirty && <span className="resume-dot" title="Unsaved changes" aria-hidden="true" />}
                                             </button>
-                                        </div>
-                                    ) : (
-                                        <CodeEditor value={draft.text} latex={latex} marks={review?.lines ?? []} suggestions={suggestions} ghost={hover} focus={focus} placeholder="Paste your resume here..." onChange={editText} />
+                                        ))
                                     )}
-                                </>
-                            )}
-                            {panel === "pdf" &&
-                                (saved && isLatex(saved.text) ? (
-                                    <Preview key={draft.id ?? "new"} text={saved.text} stale={dirty} />
-                                ) : (
-                                    <>
-                                        <div className="pane-bar pane-bar-plain">
-                                            <span className="pane-label">Preview</span>
-                                        </div>
-                                        <p className="hint pad">{latex ? "Save to see the preview." : "Convert the text to LaTeX to see the preview."}</p>
-                                    </>
-                                ))}
-                            {panel === "review" && (
-                                <>
-                                    <div className="pane-bar pane-bar-plain">
-                                        <span className="pane-label">Review</span>
-                                    </div>
-                                    <div className="pane-body">
-                                        <ReviewPanel
-                                            review={review}
-                                            busy={reviewing}
-                                            error={reviewError}
-                                            dirty={dirty}
-                                            saved={draft.id !== null}
-                                            provider={provider}
-                                            storedKey={storedKey}
-                                            account={email !== null}
-                                            onProvider={updateProvider}
-                                            onReview={() => void reviewCurrent()}
-                                            onApply={applyRewrite}
-                                            onRetry={(source) => void retryEdit(source)}
-                                            onDismiss={(source) => finish(source, true)}
-                                            onFocusLine={(quote) => setFocus((current) => ({ quote, n: (current?.n ?? 0) + 1 }))}
-                                            onHover={setHover}
-                                            suggestions={suggestions}
+                                </nav>
+                                {compact && (
+                                    <div className="resume-pop-foot">
+                                        <ThemeToggle
+                                            pref={theme}
+                                            onChange={(next) => {
+                                                changeTheme(next);
+                                                setSwitcher(false);
+                                            }}
                                         />
+                                        {accountRow}
                                     </div>
-                                </>
-                            )}
-                        </section>
-                    </Fragment>
-                ))}
+                                )}
+                            </div>
+                        )}
+                    </div>
+                    <div className="topbar-tools">
+                        {!compact && (
+                            <fieldset className="pane-seg" aria-label="Panes">
+                                <legend className="sr">Panes</legend>
+                                {PANELS.map((panel) => {
+                                    const on = layout.shown[panel];
+                                    return (
+                                        <button key={panel} type="button" className={on ? "on" : ""} aria-pressed={on} onClick={() => togglePanel(panel)}>
+                                            {panel === "editor" ? <Code size={14} /> : panel === "pdf" ? <Eye size={14} /> : <Sparkles size={14} />}
+                                            {PANEL_LABEL[panel]}
+                                        </button>
+                                    );
+                                })}
+                            </fieldset>
+                        )}
+                        <button type="button" className="cmd-trigger" aria-label="Open command palette" aria-keyshortcuts="Control+K Meta+K" onClick={() => setPalette(true)}>
+                            <Search size={15} />
+                            <span className="cmd-label">Jump to</span>
+                            <kbd>{MOD} K</kbd>
+                        </button>
+                        <button type="button" className="btn primary save" disabled={busy || !dirty} title="Save (Ctrl/Cmd+S)" aria-keyshortcuts="Control+S Meta+S" onClick={() => void save()}>
+                            <Save size={15} />
+                            <span>{busy ? "Saving..." : "Save"}</span>
+                        </button>
+                    </div>
+                </header>
+
+                {offline && (
+                    <p className="banner error" role="alert">
+                        <AlertTriangle size={16} />
+                        <span>
+                            Cannot reach the server. Nothing saved has been lost.{" "}
+                            <button type="button" className="btn link" onClick={onRetry}>
+                                Retry
+                            </button>
+                        </span>
+                    </p>
+                )}
+
+                {(error || notice) && !offline && (
+                    <p className={error ? "banner error" : "banner notice"} role={error ? "alert" : "status"}>
+                        {error ? <AlertTriangle size={16} /> : <Info size={16} />}
+                        <span>{error ?? notice}</span>
+                    </p>
+                )}
+
+                <div className="columns" ref={columns}>
+                    {visible.map((panel, index) => {
+                        const left = index > 0 ? visible[index - 1] : null;
+                        const min = left ? minPair(left, panel) : 0;
+                        return (
+                            <Fragment key={panel}>
+                                {left && (
+                                    // biome-ignore lint/a11y/useSemanticElements: a focusable splitter needs pointer and key handlers
+                                    <div
+                                        className="splitter"
+                                        role="separator"
+                                        aria-orientation="vertical"
+                                        aria-label={`Resize ${PANEL_LABEL[left]} and ${PANEL_LABEL[panel]} panes`}
+                                        aria-valuenow={pairShare(left, panel)}
+                                        aria-valuemin={min}
+                                        aria-valuemax={100 - min}
+                                        tabIndex={0}
+                                        title="Drag to resize. Double-click to reset."
+                                        onPointerDown={(event) => startResize(event, left, panel)}
+                                        onDoubleClick={resetLayout}
+                                        onKeyDown={(event) => {
+                                            if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+                                            event.preventDefault();
+                                            nudge(event.key === "ArrowLeft" ? -1 : 1, left, panel);
+                                        }}
+                                    />
+                                )}
+                                <section className="pane" style={{ "--share": `${share(panel)}%` } as CSSProperties}>
+                                    {panel === "editor" && (
+                                        <>
+                                            <div className="pane-bar">
+                                                <span className="pane-label">
+                                                    <Code size={14} />
+                                                    Editor
+                                                </span>
+                                                <div className="actions">
+                                                    {!latex && draft.text.trim() !== "" && (
+                                                        <button type="button" className="btn quiet convert" aria-label="Convert to LaTeX" title="Convert to LaTeX" onClick={convertToLatex}>
+                                                            <Wand size={15} />
+                                                            <span className="btn-label">Convert to LaTeX</span>
+                                                        </button>
+                                                    )}
+                                                    <button type="button" className="btn icon quiet" disabled={busy || past.length === 0} aria-label="Undo" title="Undo (Ctrl/Cmd+Z)" aria-keyshortcuts="Control+Z Meta+Z" onClick={undo}>
+                                                        <Undo size={15} />
+                                                    </button>
+                                                    <button type="button" className="btn icon quiet" disabled={busy || future.length === 0} aria-label="Redo" title="Redo (Ctrl/Cmd+Shift+Z)" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z" onClick={redo}>
+                                                        <Redo size={15} />
+                                                    </button>
+                                                    {draft.id ? (
+                                                        <button type="button" className="btn icon quiet danger" disabled={busy} aria-label="Delete" title="Delete" onClick={() => void remove()}>
+                                                            <Trash size={15} />
+                                                        </button>
+                                                    ) : (
+                                                        <button type="button" className="btn quiet" disabled={busy} onClick={discard}>
+                                                            {dirty ? "Discard" : "Cancel"}
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            </div>
+                                            {empty ? (
+                                                <div className="pane-body pane-empty">
+                                                    <label
+                                                        className={dropping ? "dropzone dropping" : "dropzone"}
+                                                        onDragOver={(event) => {
+                                                            event.preventDefault();
+                                                            setDropping(true);
+                                                        }}
+                                                        onDragLeave={(event) => {
+                                                            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false);
+                                                        }}
+                                                        onDrop={(event) => {
+                                                            event.preventDefault();
+                                                            setDropping(false);
+                                                            void pick(event.dataTransfer.files?.[0]);
+                                                        }}
+                                                    >
+                                                        <span className="drop-icon" aria-hidden="true">
+                                                            <Upload size={22} />
+                                                        </span>
+                                                        <span className="dropzone-title">{dropping ? "Drop it" : busy ? "Reading the PDF..." : "Drop PDF"}</span>
+                                                        <span className="drop-hint">Drop a PDF to extract editable text</span>
+                                                        <input
+                                                            type="file"
+                                                            className="sr"
+                                                            accept="application/pdf,.pdf"
+                                                            disabled={busy}
+                                                            onChange={(event) => {
+                                                                const file = event.target.files?.[0];
+                                                                event.target.value = "";
+                                                                void pick(file);
+                                                            }}
+                                                        />
+                                                    </label>
+                                                    <span className="empty-alt" aria-hidden="true">
+                                                        or
+                                                    </span>
+                                                    <div className="empty-actions">
+                                                        <button type="button" className="btn" disabled={busy} onClick={() => setPasting(true)}>
+                                                            Paste resume instead
+                                                        </button>
+                                                        <button type="button" className="btn sample" disabled={busy} onClick={loadSample}>
+                                                            <Sparkles size={13} />
+                                                            Try a sample
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            ) : (
+                                                <CodeEditor value={draft.text} latex={latex} marks={review?.lines ?? []} suggestions={suggestions} ghost={hover} focus={focus} placeholder="Paste your resume here..." onChange={editText} />
+                                            )}
+                                        </>
+                                    )}
+                                    {panel === "pdf" &&
+                                        (saved && isLatex(saved.text) ? (
+                                            <Preview key={draft.id ?? "new"} text={saved.text} stale={dirty} />
+                                        ) : (
+                                            <>
+                                                <div className="pane-bar pane-bar-plain">
+                                                    <span className="pane-label">
+                                                        <Eye size={14} />
+                                                        Preview
+                                                    </span>
+                                                </div>
+                                                <div className="pane-body pane-empty">
+                                                    <span className="empty-badge" aria-hidden="true">
+                                                        <FileText size={22} />
+                                                    </span>
+                                                    <p className="hint">{latex ? "Save to see the preview." : "Convert the text to LaTeX to see the preview."}</p>
+                                                </div>
+                                            </>
+                                        ))}
+                                    {panel === "review" && (
+                                        <>
+                                            <div className="pane-bar pane-bar-plain">
+                                                <span className="pane-label review-label">
+                                                    <Sparkles size={14} />
+                                                    Review
+                                                </span>
+                                            </div>
+                                            <div className="pane-body">
+                                                <ReviewPanel
+                                                    review={review}
+                                                    busy={reviewing}
+                                                    error={reviewError}
+                                                    dirty={dirty}
+                                                    saved={draft.id !== null}
+                                                    provider={provider}
+                                                    storedKey={storedKey}
+                                                    account={email !== null}
+                                                    onProvider={updateProvider}
+                                                    onReview={() => void reviewCurrent()}
+                                                    onApply={applyRewrite}
+                                                    onRetry={(source) => void retryEdit(source)}
+                                                    onDismiss={(source) => finish(source, true)}
+                                                    onFocusLine={(quote) => setFocus((current) => ({ quote, n: (current?.n ?? 0) + 1 }))}
+                                                    onHover={setHover}
+                                                    suggestions={suggestions}
+                                                />
+                                            </div>
+                                        </>
+                                    )}
+                                </section>
+                            </Fragment>
+                        );
+                    })}
+                </div>
+                {compact && (
+                    <nav className="mobile-nav" aria-label="Panes">
+                        {PANELS.map((panel) => {
+                            const on = tab === panel;
+                            return (
+                                <button key={panel} type="button" className={on ? "on" : ""} aria-pressed={on} onClick={() => togglePanel(panel)}>
+                                    {panel === "editor" ? <Code size={18} /> : panel === "pdf" ? <Eye size={18} /> : <Sparkles size={18} />}
+                                    <span>{PANEL_LABEL[panel]}</span>
+                                </button>
+                            );
+                        })}
+                    </nav>
+                )}
+                <footer className="statusbar">
+                    <span className="status-item">
+                        <span className={`status-dot ${status.kind}`} aria-hidden="true" />
+                        {status.label}
+                    </span>
+                    <span className="status-item">{latex ? "LaTeX" : "Plain text"}</span>
+                    <span className="status-item">{draft.text.length.toLocaleString()} chars</span>
+                    <span className="status-item">{words.toLocaleString()} words</span>
+                    <span className="status-spacer" />
+                    <span className="status-item status-shortcut">
+                        <kbd>{MOD} S</kbd> Save
+                    </span>
+                    <span className="status-item status-shortcut">
+                        <kbd>{MOD} K</kbd> Commands
+                    </span>
+                </footer>
             </div>
+            <CommandPalette open={palette} commands={commands} onClose={() => setPalette(false)} />
         </div>
     );
 }
@@ -715,25 +979,30 @@ function Preview({ text, stale }: { text: string; stale: boolean }) {
     return (
         <>
             <div className="pane-bar">
-                <span className="pane-label">Preview</span>
+                <span className="pane-label">
+                    <Eye size={14} />
+                    Preview
+                </span>
                 <div className="zoom">
-                    <button type="button" className="btn quiet" aria-label="Zoom out" disabled={zoom <= ZOOM_MIN} onClick={() => zoomBy(-1)}>
-                        -
+                    <button type="button" className="btn quiet icon" aria-label="Zoom out" disabled={zoom <= ZOOM_MIN} onClick={() => zoomBy(-1)}>
+                        <Minus size={14} />
                     </button>
                     <button type="button" className="btn quiet fit" aria-label={`Zoom ${zoom}%, fit to width`} onClick={fit}>
                         {zoom}%
                     </button>
-                    <button type="button" className="btn quiet" aria-label="Zoom in" disabled={zoom >= ZOOM_MAX} onClick={() => zoomBy(1)}>
-                        +
+                    <button type="button" className="btn quiet icon" aria-label="Zoom in" disabled={zoom >= ZOOM_MAX} onClick={() => zoomBy(1)}>
+                        <Plus size={14} />
                     </button>
                 </div>
                 {(busy || error || !pdf || stale) && (
                     <span className="state" aria-live="polite">
+                        <span className={`state-dot ${busy ? "busy" : error ? "error" : stale ? "stale" : "waiting"}`} aria-hidden="true" />
                         {busy ? "Compiling..." : error ? "Does not compile" : stale ? "Saved version" : "Waiting"}
                     </span>
                 )}
                 {url && !error && (
                     <a className="btn quiet end" href={url} target="_blank" rel="noreferrer">
+                        <ExternalLink size={14} />
                         Open
                     </a>
                 )}

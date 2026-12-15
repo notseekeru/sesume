@@ -5,8 +5,8 @@ import { callByLine, type LineCall, lineOf, type Suggestion } from "../lib/resum
 // AI HERE: no soft wrap, so one source line is one visual row and the gutter, hover line and ghost card
 // all compute from the index. Ceiling: a long line needs horizontal scrolling. Upgrade path: measure
 // the layer's line boxes instead.
-const LINE_HEIGHT = 20;
-const PAD_TOP = 12;
+const LINE_HEIGHT = 22;
+const PAD_TOP = 14;
 
 export interface CodeEditorProps {
     value: string;

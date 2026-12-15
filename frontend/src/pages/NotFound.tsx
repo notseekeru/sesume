@@ -1,12 +1,16 @@
 import { Link } from "react-router-dom";
+import { Logo } from "../components/Logo";
 
 export default function NotFound() {
     return (
-        <main>
+        <main className="fallback">
+            <Logo />
+            <p className="fallback-code">404</p>
             <h1>Not found</h1>
-            <p>
-                <Link to="/">Back home</Link>
-            </p>
+            <p>That page does not exist.</p>
+            <Link to="/" className="btn primary">
+                Back home
+            </Link>
         </main>
     );
 }
