@@ -3,7 +3,7 @@ import type { Context } from "hono";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { DatabaseError } from "pg";
+import { DatabaseError, type PoolClient } from "pg";
 import { clear, guard, hashPassword, issue, type Session, verifyPassword } from "./auth.js";
 import { open, seal } from "./crypto.js";
 import { pool } from "./db.js";
@@ -16,9 +16,13 @@ import { ExtractError, extractPdf, LIMITS, sanitize, TOO_LARGE } from "./resumes
 import { claim, LINE_MAX, MAX_REWRITES, quotedBy, type ReviewBody, readsAt, sourceHash, validReview } from "./review.js";
 import { ReviewJobError, reviewAad, runReview, textAad } from "./reviewJob.js";
 
-const RESUME_COLS = "id::text, name, created_at, updated_at";
+const RESUME_COLS = "id::text, name, created_at, updated_at, folder_id::text";
 const RESUME_COLS_WITH_TEXT = `${RESUME_COLS}, text`;
+const FOLDER_COLS = "id::text, name, parent_id::text, created_at, updated_at";
 const RESUME_CAP = 50;
+const FOLDER_CAP = 20;
+const FOLDER_NAME_MAX = 80;
+const FOLDER_DEPTH = 4;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 class Problem extends Error {
@@ -31,15 +35,16 @@ class Problem extends Error {
 }
 
 type Row = Record<string, unknown>;
+type Queryable = Pick<PoolClient, "query">;
 
-const sql = (text: string, values: unknown[] = []) => pool.query(text, values);
+const sql = (text: string, values: unknown[] = [], db: Queryable = pool) => db.query(text, values);
 
-async function rows(text: string, values: unknown[] = []): Promise<Row[]> {
-    return (await sql(text, values)).rows as Row[];
+async function rows(text: string, values: unknown[] = [], db: Queryable = pool): Promise<Row[]> {
+    return (await sql(text, values, db)).rows as Row[];
 }
 
-async function one(text: string, values: unknown[] = []): Promise<Row | null> {
-    return ((await sql(text, values)).rows as Row[])[0] ?? null;
+async function one(text: string, values: unknown[] = [], db: Queryable = pool): Promise<Row | null> {
+    return ((await sql(text, values, db)).rows as Row[])[0] ?? null;
 }
 
 async function body<T>(c: Context): Promise<T> {
@@ -61,6 +66,72 @@ function resumeBody(text: unknown): string {
     if (!saved) throw new Problem(422, "There is no text to save. Paste some, or upload a PDF with selectable text.");
     if ([...saved].length > LIMITS.chars) throw new Problem(422, "That resume is longer than this deployment stores.");
     return saved;
+}
+
+function folderName(raw: unknown): string {
+    const name = typeof raw === "string" ? raw.trim() : "";
+    const length = [...name].length;
+    if (length < 1 || length > FOLDER_NAME_MAX) throw new Problem(422, `A folder name needs 1 to ${FOLDER_NAME_MAX} characters.`);
+    return name;
+}
+
+function folderRef(raw: unknown): string | null {
+    if (raw === null || raw === undefined) return null;
+    if (typeof raw !== "string" || !UUID.test(raw)) throw new Problem(422, "That folder does not exist.");
+    return raw;
+}
+
+async function ownedFolder(db: Queryable, id: string, userId: string): Promise<void> {
+    const found = await one("SELECT id FROM folders WHERE id = $1 AND user_id = $2", [id, userId], db);
+    if (found === null) throw new Problem(404, "Folder not found");
+}
+
+async function tx<T>(task: (client: PoolClient) => Promise<T>): Promise<T> {
+    const client = await pool.connect();
+    try {
+        await client.query("BEGIN");
+        const got = await task(client);
+        await client.query("COMMIT");
+        return got;
+    } catch (error) {
+        await client.query("ROLLBACK").catch(() => undefined);
+        if (error instanceof DatabaseError && error.code === "23505") throw new Problem(409, "A folder with that name already exists here.");
+        throw error;
+    } finally {
+        client.release();
+    }
+}
+
+async function lockUser(db: Queryable, userId: string): Promise<void> {
+    const locked = await sql("SELECT id FROM users WHERE id = $1 FOR UPDATE", [userId], db);
+    if (locked.rowCount === 0) throw new Problem(401, "An account is required.");
+}
+
+async function folderAncestors(db: Queryable, id: string, userId: string): Promise<Row[]> {
+    return rows(
+        `WITH RECURSIVE chain AS (
+            SELECT id, parent_id, 1 AS depth FROM folders WHERE id = $1 AND user_id = $2
+            UNION ALL
+            SELECT f.id, f.parent_id, chain.depth + 1 FROM folders f JOIN chain ON f.id = chain.parent_id WHERE f.user_id = $2 AND chain.depth < 100
+        )
+        SELECT id::text AS id, depth::int AS depth FROM chain`,
+        [id, userId],
+        db,
+    );
+}
+
+async function folderHeight(db: Queryable, id: string, userId: string): Promise<number> {
+    const found = await one(
+        `WITH RECURSIVE tree AS (
+            SELECT id, 1 AS depth FROM folders WHERE id = $1 AND user_id = $2
+            UNION ALL
+            SELECT f.id, tree.depth + 1 FROM folders f JOIN tree ON f.parent_id = tree.id WHERE f.user_id = $2 AND tree.depth < 100
+        )
+        SELECT max(depth)::int AS height FROM tree`,
+        [id, userId],
+        db,
+    );
+    return Number(found?.height ?? 0);
 }
 
 const PROVIDER_CAP = { baseUrl: 500, model: 200, key: 500 };
@@ -214,14 +285,17 @@ routes.post("/resumes/extract", uploadLimit, async (c) => {
 });
 
 routes.post("/resumes", guard, jsonLimit, async (c) => {
-    const input = await body<{ name?: unknown; text?: unknown }>(c);
+    const userId = c.get("user").id;
+    const input = await body<{ name?: unknown; text?: unknown; folder_id?: unknown }>(c);
     const id = randomUUID();
     const text = resumeBody(input.text);
+    const folderId = folderRef(input.folder_id);
+    if (folderId !== null) await ownedFolder(pool, folderId, userId);
     const saved = await one(
-        `INSERT INTO resumes (id, name, text, user_id)
-SELECT $1, $2, $3, $4 WHERE (SELECT count(*) FROM resumes WHERE user_id = $4) < ${RESUME_CAP}
+        `INSERT INTO resumes (id, name, text, user_id, folder_id)
+SELECT $1, $2, $3, $4, $5 WHERE (SELECT count(*) FROM resumes WHERE user_id = $4) < ${RESUME_CAP}
 RETURNING ${RESUME_COLS_WITH_TEXT}`,
-        [id, resumeName(input.name), seal(text, textAad(id)), c.get("user").id],
+        [id, resumeName(input.name), seal(text, textAad(id)), userId, folderId],
     );
     if (saved === null) throw new Problem(409, `You have ${RESUME_CAP} resumes. Delete one to make room.`);
     return c.json({ ...saved, text }, 201);
@@ -229,8 +303,14 @@ RETURNING ${RESUME_COLS_WITH_TEXT}`,
 
 routes.put("/resumes/:id", guard, jsonLimit, async (c) => {
     const id = c.req.param("id");
-    const input = await body<{ name?: unknown; text?: unknown }>(c);
-    const saved = UUID.test(id) ? await one(`UPDATE resumes SET name = $2, text = $3, updated_at = now() WHERE id = $1 AND user_id = $4 RETURNING ${RESUME_COLS_WITH_TEXT}`, [id, resumeName(input.name), seal(resumeBody(input.text), textAad(id)), c.get("user").id]) : null;
+    const userId = c.get("user").id;
+    const input = await body<{ name?: unknown; text?: unknown; folder_id?: unknown }>(c);
+    if (!UUID.test(id)) throw new Problem(404, "Resume not found");
+    const name = resumeName(input.name);
+    const text = resumeBody(input.text);
+    const folderId = folderRef(input.folder_id);
+    if (folderId !== null) await ownedFolder(pool, folderId, userId);
+    const saved = await one(`UPDATE resumes SET name = $2, text = $3, folder_id = $4, updated_at = now() WHERE id = $1 AND user_id = $5 RETURNING ${RESUME_COLS_WITH_TEXT}`, [id, name, seal(text, textAad(id)), folderId, userId]);
     if (saved === null) throw new Problem(404, "Resume not found");
     return c.json({ ...saved, text: open(String(saved.text), textAad(id)) });
 });
@@ -239,6 +319,72 @@ routes.delete("/resumes/:id", guard, async (c) => {
     const id = c.req.param("id");
     const gone = UUID.test(id) ? await one("DELETE FROM resumes WHERE id = $1 AND user_id = $2 RETURNING id", [id, c.get("user").id]) : null;
     if (gone === null) throw new Problem(404, "Resume not found");
+    return c.body(null, 204);
+});
+
+routes.get("/folders", guard, async (c) => c.json(await rows(`SELECT ${FOLDER_COLS} FROM folders WHERE user_id = $1 ORDER BY created_at, id`, [c.get("user").id])));
+
+routes.post("/folders", guard, jsonLimit, async (c) => {
+    const userId = c.get("user").id;
+    const input = await body<{ name?: unknown; parentId?: unknown }>(c);
+    const name = folderName(input.name);
+    const parentId = folderRef(input.parentId);
+    const created = await tx(async (client) => {
+        await lockUser(client, userId);
+        if (parentId !== null) {
+            const chain = await folderAncestors(client, parentId, userId);
+            if (chain.length === 0) throw new Problem(404, "Parent folder not found");
+            if (Math.max(...chain.map((row) => Number(row.depth))) >= FOLDER_DEPTH) throw new Problem(422, `Folders can only go ${FOLDER_DEPTH} levels deep.`);
+        }
+        const counted = await one("SELECT count(*)::int AS count FROM folders WHERE user_id = $1", [userId], client);
+        if (Number(counted?.count ?? 0) >= FOLDER_CAP) throw new Problem(409, `You have ${FOLDER_CAP} folders. Delete one to make room.`);
+        const saved = await one(`INSERT INTO folders (name, user_id, parent_id) VALUES ($1, $2, $3) RETURNING ${FOLDER_COLS}`, [name, userId, parentId], client);
+        if (saved === null) throw new Problem(500, "Something went wrong.");
+        return saved;
+    });
+    return c.json(created, 201);
+});
+
+routes.put("/folders/:id", guard, jsonLimit, async (c) => {
+    const id = c.req.param("id");
+    const userId = c.get("user").id;
+    const input = await body<{ name?: unknown; parentId?: unknown }>(c);
+    if (!UUID.test(id)) throw new Problem(404, "Folder not found");
+    const updated = await tx(async (client) => {
+        await lockUser(client, userId);
+        const existing = await one(`SELECT ${FOLDER_COLS} FROM folders WHERE id = $1 AND user_id = $2`, [id, userId], client);
+        if (existing === null) throw new Problem(404, "Folder not found");
+        const name = Object.hasOwn(input, "name") ? folderName(input.name) : String(existing.name);
+        const parentId = Object.hasOwn(input, "parentId") ? folderRef(input.parentId) : existing.parent_id === null ? null : String(existing.parent_id);
+        if (parentId !== null) {
+            const chain = await folderAncestors(client, parentId, userId);
+            if (chain.length === 0) throw new Problem(404, "Parent folder not found");
+            if (chain.some((row) => String(row.id) === id)) throw new Problem(422, "A folder cannot move inside itself.");
+            const parentDepth = Math.max(...chain.map((row) => Number(row.depth)));
+            const height = await folderHeight(client, id, userId);
+            if (parentDepth + height > FOLDER_DEPTH) throw new Problem(422, `Folders can only go ${FOLDER_DEPTH} levels deep.`);
+        }
+        const saved = await one(`UPDATE folders SET name = $2, parent_id = $3, updated_at = now() WHERE id = $1 AND user_id = $4 RETURNING ${FOLDER_COLS}`, [id, name, parentId, userId], client);
+        if (saved === null) throw new Problem(404, "Folder not found");
+        return saved;
+    });
+    return c.json(updated);
+});
+
+routes.delete("/folders/:id", guard, async (c) => {
+    const id = c.req.param("id");
+    const userId = c.get("user").id;
+    if (!UUID.test(id)) throw new Problem(404, "Folder not found");
+    await tx(async (client) => {
+        await lockUser(client, userId);
+        const folder = await one("SELECT id::text, parent_id::text FROM folders WHERE id = $1 AND user_id = $2", [id, userId], client);
+        if (folder === null) throw new Problem(404, "Folder not found");
+        const parentId = folder.parent_id === null ? null : String(folder.parent_id);
+        const children = await rows("SELECT id::text AS id FROM folders WHERE parent_id = $1 AND user_id = $2", [id, userId], client);
+        await sql("UPDATE resumes SET folder_id = $2, updated_at = now() WHERE folder_id = $1 AND user_id = $3", [id, parentId, userId], client);
+        await sql("DELETE FROM folders WHERE id = $1 AND user_id = $2", [id, userId], client);
+        if (children.length > 0) await sql("UPDATE folders SET parent_id = $2, updated_at = now() WHERE id = ANY($1::uuid[]) AND user_id = $3", [children.map((row) => String(row.id)), parentId, userId], client);
+    });
     return c.body(null, 204);
 });
 
