@@ -1,5 +1,5 @@
 export type ThemePref = "system" | "light" | "dark";
-export type PaletteId = "proofing" | "tokyo-night" | "catppuccin-mocha" | "rose-pine-moon" | "nord" | "one-dark" | "gruvbox-dark" | "solarized-light" | "github-light";
+export type PaletteId = "vscode-dark-modern" | "proofing" | "tokyo-night" | "catppuccin-mocha" | "rose-pine-moon" | "nord" | "one-dark" | "gruvbox-dark" | "solarized-light" | "github-dark" | "macos-dark" | "github-light";
 export type PaletteSwatches = [string, string, string] | [string, string, string, string];
 
 export interface Palette {
@@ -13,8 +13,10 @@ export interface Palette {
 export const THEME_LABEL: Record<ThemePref, string> = { system: "Auto", light: "Light", dark: "Dark" };
 
 export const DEFAULT_PALETTE: PaletteId = "proofing";
+export const INITIAL_PALETTE: PaletteId = "vscode-dark-modern";
 
 export const PALETTES: Palette[] = [
+    { id: "vscode-dark-modern", label: "VS Code Dark Modern", mode: "dark", swatches: ["#1f1f1f", "#0078d4", "#89d185"], canvas: "#181818" },
     { id: "proofing", label: "Proofing Room", mode: "light", swatches: ["#f2f5f3", "#dce5df", "#0d1511", "#2854ff"], canvas: "#f2f5f3" },
     { id: "tokyo-night", label: "Tokyo Night", mode: "dark", swatches: ["#16161e", "#24283b", "#c0caf5", "#7aa2f7"], canvas: "#16161e" },
     { id: "catppuccin-mocha", label: "Catppuccin Mocha", mode: "dark", swatches: ["#181825", "#313244", "#cdd6f4", "#89b4fa"], canvas: "#181825" },
@@ -23,6 +25,8 @@ export const PALETTES: Palette[] = [
     { id: "one-dark", label: "One Dark", mode: "dark", swatches: ["#21252b", "#2f343f", "#abb2bf", "#61afef"], canvas: "#21252b" },
     { id: "gruvbox-dark", label: "Gruvbox Dark", mode: "dark", swatches: ["#1d2021", "#32302f", "#ebdbb2", "#fe8019"], canvas: "#1d2021" },
     { id: "solarized-light", label: "Solarized Light", mode: "light", swatches: ["#fdf6e3", "#eee8d5", "#073642", "#1a669f"], canvas: "#fdf6e3" },
+    { id: "github-dark", label: "GitHub Dark", mode: "dark", swatches: ["#0d1117", "#2f81f7", "#3fb950"], canvas: "#0d1117" },
+    { id: "macos-dark", label: "macOS Dark", mode: "dark", swatches: ["#1e1e1e", "#0a84ff", "#30d158"], canvas: "#1e1e1e" },
     { id: "github-light", label: "GitHub Light", mode: "light", swatches: ["#f6f8fa", "#f0f3f6", "#1f2328", "#0969da"], canvas: "#f6f8fa" },
 ];
 
@@ -39,18 +43,24 @@ export function paletteById(id: PaletteId): Palette {
 export function loadTheme(): ThemePref {
     try {
         const raw = localStorage.getItem(KEY);
-        return raw === "light" || raw === "dark" ? raw : "system";
+        return raw === "light" || raw === "dark" || raw === "system" ? raw : "dark";
     } catch {
-        return "system";
+        return "dark";
     }
 }
 
-export function loadPalette(): PaletteId {
+function fallbackPalette(pref: ThemePref): PaletteId {
+    if (pref === "dark") return INITIAL_PALETTE;
+    if (pref === "light") return DEFAULT_PALETTE;
+    return darkQuery.matches ? INITIAL_PALETTE : DEFAULT_PALETTE;
+}
+
+export function loadPalette(pref: ThemePref = loadTheme()): PaletteId {
     try {
         const raw = localStorage.getItem(PALETTE_KEY);
-        return raw && paletteIds.has(raw) ? (raw as PaletteId) : DEFAULT_PALETTE;
+        return raw && paletteIds.has(raw) ? (raw as PaletteId) : fallbackPalette(pref);
     } catch {
-        return DEFAULT_PALETTE;
+        return fallbackPalette(pref);
     }
 }
 
@@ -107,6 +117,8 @@ if (
         nextTheme("dark") !== "system" ||
         new Set(PALETTES.map((palette) => palette.id)).size !== PALETTES.length ||
         !PALETTES.some((palette) => palette.id === DEFAULT_PALETTE) ||
+        !PALETTES.some((palette) => palette.id === INITIAL_PALETTE) ||
+        PALETTES[0].id !== INITIAL_PALETTE ||
         PALETTES.some((palette) => !palette.canvas || (palette.mode !== "light" && palette.mode !== "dark") || (palette.swatches.length !== 3 && palette.swatches.length !== 4) || palette.swatches.some((swatch) => !swatch)))
 )
     console.error("theme: self-check failed");

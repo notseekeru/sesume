@@ -1,3 +1,5 @@
+import { bindingTokens, DEFAULT_VIM_KEYMAP, VIM_ACTIONS, type VimActionDef, type VimActionId, type VimKeymap, type VimKeymapMode, vimKeyToken } from "./vimKeymap";
+
 export type VimMode = "normal" | "insert" | "visual" | "visual-line";
 
 export type VimOperator = "" | "d" | "c" | "y";
@@ -13,7 +15,7 @@ export interface VimSession {
     anchor: number;
     count: string;
     operator: VimOperator;
-    prefix: "" | "g";
+    prefix: string;
     replace: boolean;
     register: VimRegister;
 }
@@ -266,23 +268,18 @@ export function pageLineCount(boxes: ReadonlyArray<{ top: number; height: number
     return Math.max(1, count);
 }
 
-export function vimKeyAlias(key: string): string {
-    switch (key) {
-        case "ArrowLeft":
-            return "h";
-        case "ArrowRight":
-            return "l";
-        case "ArrowUp":
-            return "k";
-        case "ArrowDown":
-            return "j";
-        case "Home":
-            return "0";
-        case "End":
-            return "$";
-        default:
-            return key;
-    }
+const ALIAS_ACTIONS: Record<string, VimActionId> = {
+    ArrowLeft: "motion.left",
+    ArrowRight: "motion.right",
+    ArrowUp: "motion.up",
+    ArrowDown: "motion.down",
+    Home: "motion.lineStart",
+    End: "motion.lineEnd",
+};
+
+export function vimKeyAlias(key: string, keymap: VimKeymap = DEFAULT_VIM_KEYMAP): string {
+    const action = ALIAS_ACTIONS[key];
+    return action ? (keymap[action] ?? DEFAULT_VIM_KEYMAP[action]) : key;
 }
 
 export function pageMotion(text: string, cursor: number, rows: number, up: boolean): Motion {
@@ -450,107 +447,214 @@ function toggleCase(text: string, cursor: number, count: number): { text: string
     return { text: nextText, cursor: clampCursor(nextText, cur + span) };
 }
 
-function normalKey(session: VimSession, text: string, key: string, count: number): VimResult {
-    if (/^[1-9]$/.test(key) || (key === "0" && session.count !== "")) {
-        return { handled: true, session: { ...session, count: session.count + key }, text };
+const MOTION_KEYS: Partial<Record<VimActionId, string>> = {
+    "motion.left": "h",
+    "motion.right": "l",
+    "motion.down": "j",
+    "motion.up": "k",
+    "motion.wordNext": "w",
+    "motion.bigWordNext": "W",
+    "motion.wordPrev": "b",
+    "motion.bigWordPrev": "B",
+    "motion.wordEnd": "e",
+    "motion.bigWordEnd": "E",
+    "motion.lineStart": "0",
+    "motion.firstNonBlank": "^",
+    "motion.lineEnd": "$",
+    "motion.firstLine": "gg",
+    "motion.lastLine": "G",
+    "motion.spaceRight": " ",
+};
+
+const INSERT_KEYS: Partial<Record<VimActionId, "i" | "a" | "I" | "A" | "o" | "O">> = {
+    "insert.before": "i",
+    "insert.after": "a",
+    "insert.lineStart": "I",
+    "insert.lineEnd": "A",
+    "insert.lineBelow": "o",
+    "insert.lineAbove": "O",
+};
+
+interface KeymapEntry {
+    def: VimActionDef;
+    tokens: string[];
+}
+
+function entriesFor(keymap: VimKeymap, mode: VimKeymapMode): KeymapEntry[] {
+    const entries: KeymapEntry[] = [];
+    for (const def of VIM_ACTIONS) {
+        if (!def.modes.includes(mode)) continue;
+        const tokens = bindingTokens(keymap, def.id);
+        if (tokens.length) entries.push({ def, tokens });
     }
+    return entries;
+}
+
+function matchEntries(entries: KeymapEntry[], prefix: string[], token: string) {
+    const tokens = [...prefix, token];
+    const exact: VimActionDef[] = [];
+    let partial = false;
+    for (const entry of entries) {
+        if (entry.tokens.length < tokens.length) continue;
+        let same = true;
+        for (let i = 0; i < tokens.length; i++) {
+            if (entry.tokens[i] !== tokens[i]) {
+                same = false;
+                break;
+            }
+        }
+        if (!same) continue;
+        if (entry.tokens.length === tokens.length) exact.push(entry.def);
+        else partial = true;
+    }
+    return { exact, partial, tokens };
+}
+
+function leaderPrefix(keymap: VimKeymap): string {
+    const tokens = bindingTokens(keymap, "motion.firstLine");
+    return tokens.length > 1 ? tokens[0] : "";
+}
+
+function cleared(session: VimSession, text: string): VimSession {
     const cur = clampCursor(text, session.cursor);
-    if (key === "v" || key === "V") {
-        return { handled: true, session: { ...session, mode: key === "v" ? "visual" : "visual-line", anchor: cur, cursor: cur, count: "", operator: "", prefix: "", replace: false }, text };
+    return { ...session, cursor: cur, anchor: cur, count: "", operator: "", prefix: "", replace: false };
+}
+
+function executeAction(session: VimSession, text: string, action: VimActionId, count: number, keymap: VimKeymap): VimResult {
+    const motionKey = MOTION_KEYS[action];
+    if (motionKey !== undefined) {
+        const cur = clampCursor(text, session.cursor);
+        if (session.operator === "c" && (action === "motion.wordNext" || action === "motion.bigWordNext")) {
+            const result = motion(text, cur, action === "motion.wordNext" ? "e" : "E", count);
+            if (result) return applyOperator(text, cur, "c", result, session);
+            return { handled: true, session: { ...session, count: "", operator: "", prefix: "", replace: false }, text };
+        }
+        const result = motion(text, cur, motionKey, count);
+        if (!result) return { handled: false, session, text };
+        if (session.operator) return applyOperator(text, cur, session.operator, result, session);
+        if (session.mode === "visual" || session.mode === "visual-line") return move({ ...session, operator: "", prefix: "" }, text, result);
+        return move({ ...session, prefix: "" }, text, result);
     }
-    if (key === "i" || key === "a" || key === "I" || key === "A") {
+    const insertKey = INSERT_KEYS[action];
+    if (insertKey !== undefined) {
+        const cur = clampCursor(text, session.cursor);
+        if (insertKey === "o" || insertKey === "O") {
+            const { start, end } = lineBounds(text, cur);
+            if (insertKey === "o") {
+                const nextText = `${text.slice(0, end)}\n${text.slice(end)}`;
+                const at = end + 1;
+                return { handled: true, session: { ...session, mode: "insert", cursor: at, anchor: at, count: "", operator: "", prefix: "", replace: false }, text: nextText };
+            }
+            const nextText = `${text.slice(0, start)}\n${text.slice(start)}`;
+            return { handled: true, session: { ...session, mode: "insert", cursor: start, anchor: start, count: "", operator: "", prefix: "", replace: false }, text: nextText };
+        }
         const { start, end } = lineBounds(text, cur);
         let at = cur;
-        if (key === "a") at = end > start ? Math.min(end, cur + 1) : start;
-        if (key === "I") at = firstNonBlank(text, start, end);
-        if (key === "A") at = end;
+        if (insertKey === "a") at = end > start ? Math.min(end, cur + 1) : start;
+        if (insertKey === "I") at = firstNonBlank(text, start, end);
+        if (insertKey === "A") at = end;
         return { handled: true, session: { ...session, mode: "insert", cursor: at, anchor: at, count: "", operator: "", prefix: "", replace: false }, text };
     }
-    if (key === "o" || key === "O") {
+    if (action === "operator.delete") return { handled: true, session: { ...session, operator: "d", prefix: "", replace: false }, text };
+    if (action === "operator.change") return { handled: true, session: { ...session, operator: "c", prefix: "", replace: false }, text };
+    if (action === "operator.yank") return { handled: true, session: { ...session, operator: "y", prefix: "", replace: false }, text };
+    if (action === "operator.g") {
+        return { handled: true, session: { ...session, prefix: leaderPrefix(keymap) }, text };
+    }
+    if (action === "edit.deleteChar") {
+        const cur = clampCursor(text, session.cursor);
+        if (session.mode === "visual" || session.mode === "visual-line") return applyOperator(text, cur, "d", visualTarget(text, session), session);
         const { start, end } = lineBounds(text, cur);
-        if (key === "o") {
-            const nextText = `${text.slice(0, end)}\n${text.slice(end)}`;
-            const at = end + 1;
-            return { handled: true, session: { ...session, mode: "insert", cursor: at, anchor: at, count: "", operator: "", prefix: "", replace: false }, text: nextText };
-        }
-        const nextText = `${text.slice(0, start)}\n${text.slice(start)}`;
-        return { handled: true, session: { ...session, mode: "insert", cursor: start, anchor: start, count: "", operator: "", prefix: "", replace: false }, text: nextText };
-    }
-    if (key === "d" || key === "c" || key === "y") {
-        return { handled: true, session: { ...session, operator: key, prefix: "", replace: false }, text };
-    }
-    if (key === "g") return { handled: true, session: { ...session, prefix: "g" }, text };
-    if (key === "u") {
-        return { handled: true, session: { ...session, cursor: cur, anchor: cur, count: "", operator: "", prefix: "", replace: false }, text, undo: "undo" };
-    }
-    if (key === "x") {
-        const { start, end } = lineBounds(text, cur);
-        if (end === start) return { handled: true, session: { ...session, cursor: cur, anchor: cur, count: "", operator: "", prefix: "", replace: false }, text };
+        if (end === start) return { handled: true, session: cleared(session, text), text };
         const span = Math.min(end - cur, count || 1);
         return applyOperator(text, cur, "d", { linewise: false, from: cur, to: cur + span, startLine: 0, endLine: 0 }, session);
     }
-    if (key === "X") {
+    if (action === "edit.deleteCharBack") {
+        const cur = clampCursor(text, session.cursor);
         const { start } = lineBounds(text, cur);
-        if (cur <= start) return { handled: true, session: { ...session, cursor: cur, anchor: cur, count: "", operator: "", prefix: "", replace: false }, text };
+        if (cur <= start) return { handled: true, session: cleared(session, text), text };
         const from = Math.max(start, cur - (count || 1));
         return applyOperator(text, cur, "d", { linewise: false, from, to: cur, startLine: 0, endLine: 0 }, session);
     }
-    if (key === "D" || key === "C") {
+    if (action === "edit.deleteLine") {
+        const cur = clampCursor(text, session.cursor);
+        const op: VimOperator = session.operator || "d";
+        return applyOperator(text, cur, op, lineTarget(text, cur, count || 1), session);
+    }
+    if (action === "edit.yankLine") {
+        const cur = clampCursor(text, session.cursor);
+        return applyOperator(text, cur, "y", lineTarget(text, cur, count || 1), session);
+    }
+    if (action === "edit.deleteToEnd" || action === "edit.changeToEnd") {
+        const cur = clampCursor(text, session.cursor);
         const { end } = lineBounds(text, cur);
         const target: Target = { linewise: false, from: cur, to: end, startLine: 0, endLine: 0 };
-        return applyOperator(text, cur, key === "D" ? "d" : "c", target, session);
+        return applyOperator(text, cur, action === "edit.deleteToEnd" ? "d" : "c", target, session);
     }
-    if (key === "S") return applyOperator(text, cur, "c", lineTarget(text, cur, count || 1), session);
-    if (key === "Y") return applyOperator(text, cur, "y", lineTarget(text, cur, count || 1), session);
-    if (key === "p" || key === "P") {
-        const pasted = paste(text, cur, session.register, key === "p");
+    if (action === "edit.changeLine") {
+        const cur = clampCursor(text, session.cursor);
+        return applyOperator(text, cur, "c", lineTarget(text, cur, count || 1), session);
+    }
+    if (action === "edit.yankLineUpper") {
+        const cur = clampCursor(text, session.cursor);
+        return applyOperator(text, cur, "y", lineTarget(text, cur, count || 1), session);
+    }
+    if (action === "edit.pasteAfter" || action === "edit.pasteBefore") {
+        const cur = clampCursor(text, session.cursor);
+        const pasted = paste(text, cur, session.register, action === "edit.pasteAfter");
         return { handled: true, session: { ...session, cursor: pasted.cursor, anchor: pasted.cursor, count: "", operator: "", prefix: "", replace: false }, text: pasted.text };
     }
-    if (key === "J") {
+    if (action === "edit.joinLines") {
+        const cur = clampCursor(text, session.cursor);
         const joined = joinLines(text, cur, count);
         return { handled: true, session: { ...session, cursor: joined.cursor, anchor: joined.cursor, count: "", operator: "", prefix: "", replace: false }, text: joined.text };
     }
-    if (key === "~") {
+    if (action === "edit.toggleCase") {
+        const cur = clampCursor(text, session.cursor);
         const toggled = toggleCase(text, cur, count);
         return { handled: true, session: { ...session, cursor: toggled.cursor, anchor: toggled.cursor, count: "", operator: "", prefix: "", replace: false }, text: toggled.text };
     }
-    if (key === "r") return { handled: true, session: { ...session, prefix: "", replace: true }, text };
-    const result = motion(text, cur, key, count);
-    if (result) return move(session, text, result);
-    if (key.length === 1) return { handled: true, session: { ...session, cursor: cur, anchor: cur, count: "", operator: "", prefix: "", replace: false }, text };
-    return { handled: false, session, text };
-}
-
-function visualKey(session: VimSession, text: string, key: string, count: number): VimResult {
-    if (/^[1-9]$/.test(key) || (key === "0" && session.count !== "")) {
-        return { handled: true, session: { ...session, count: session.count + key }, text };
+    if (action === "edit.replace") return { handled: true, session: { ...session, prefix: "", replace: true }, text };
+    if (action === "edit.undo" || action === "edit.redo") {
+        const cur = clampCursor(text, session.cursor);
+        return {
+            handled: true,
+            session: { ...session, cursor: cur, anchor: cur, count: "", operator: "", prefix: "", replace: false },
+            text,
+            undo: action === "edit.undo" ? "undo" : "redo",
+        };
     }
-    const cur = clampCursor(text, session.cursor);
-    if (key === "v" || key === "V") {
-        if ((key === "v" && session.mode === "visual") || (key === "V" && session.mode === "visual-line")) {
-            return { handled: true, session: clearPending({ ...session, cursor: cur }, text), text };
+    if (action === "visual.char" || action === "visual.line") {
+        const cur = clampCursor(text, session.cursor);
+        const targetMode: VimMode = action === "visual.char" ? "visual" : "visual-line";
+        if (session.mode === targetMode) return { handled: true, session: clearPending({ ...session, cursor: cur }, text), text };
+        if (session.mode === "normal") {
+            return { handled: true, session: { ...session, mode: targetMode, anchor: cur, cursor: cur, count: "", operator: "", prefix: "", replace: false }, text };
         }
-        return { handled: true, session: { ...session, mode: key === "v" ? "visual" : "visual-line", cursor: cur, count: "", operator: "", prefix: "", replace: false }, text };
+        return { handled: true, session: { ...session, mode: targetMode, cursor: cur, count: "", operator: "", prefix: "", replace: false }, text };
     }
-    if (key === "o") {
+    if (action === "visual.swapEnds") {
+        const cur = clampCursor(text, session.cursor);
         const anchor = clampCursor(text, session.anchor);
         return { handled: true, session: { ...session, anchor: cur, cursor: anchor, count: "", prefix: "" }, text };
     }
-    if (key === "d" || key === "x") return applyOperator(text, cur, "d", visualTarget(text, session), session);
-    if (key === "c") return applyOperator(text, cur, "c", visualTarget(text, session), session);
-    if (key === "y") {
+    if (action === "visual.delete") {
+        const cur = clampCursor(text, session.cursor);
+        return applyOperator(text, cur, "d", visualTarget(text, session), session);
+    }
+    if (action === "visual.change") {
+        const cur = clampCursor(text, session.cursor);
+        return applyOperator(text, cur, "c", visualTarget(text, session), session);
+    }
+    if (action === "visual.yank") {
         const target = visualTarget(text, session);
         const start = target.linewise ? linePosition(text, target.startLine) : clampCursor(text, target.from);
         return applyOperator(text, start, "y", target, session);
     }
-    if (key === "g") return { handled: true, session: { ...session, prefix: "g" }, text };
-    const result = motion(text, cur, key, count);
-    if (result) return move({ ...session, operator: "" }, text, result);
-    if (key.length === 1) return { handled: true, session: { ...session, cursor: cur, count: "", prefix: "" }, text };
     return { handled: false, session, text };
 }
 
-export function vimKey(session: VimSession, text: string, key: string): VimResult {
+export function vimKey(session: VimSession, text: string, key: string, keymap: VimKeymap = DEFAULT_VIM_KEYMAP): VimResult {
     if (key === "Escape") return { handled: true, session: clearPending(session, text), text };
     const parsed = session.count ? Number.parseInt(session.count, 10) : 0;
     const count = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
@@ -566,34 +670,60 @@ export function vimKey(session: VimSession, text: string, key: string): VimResul
         return { handled: true, session: { ...clearPending(session, nextText), cursor, anchor: cursor }, text: nextText };
     }
 
-    if (session.prefix === "g") {
-        const base: VimSession = { ...session, prefix: "" };
-        if (key !== "g") return { handled: true, session: { ...base, count: "", operator: "", replace: false }, text };
-        const result = motion(text, session.cursor, "gg", count);
-        if (!result) return { handled: true, session: { ...base, count: "", operator: "" }, text };
-        return move(base, text, result);
+    const scope: VimKeymapMode = session.mode === "normal" ? "normal" : "visual";
+    const entries = entriesFor(keymap, scope);
+    const token = vimKeyToken(key);
+
+    if (session.prefix) {
+        if (!token) return { handled: true, session: { ...session, prefix: "", count: "", operator: "", replace: false }, text };
+        const pending = session.prefix.split(" ");
+        const result = matchEntries(entries, pending, token);
+        if (result.exact.length) return executeAction({ ...session, prefix: "" }, text, result.exact[0].id, count, keymap);
+        if (result.partial) return { handled: true, session: { ...session, prefix: result.tokens.join(" ") }, text };
+        return { handled: true, session: { ...session, prefix: "", count: "", operator: "", replace: false }, text };
     }
 
-    if (session.mode === "visual" || session.mode === "visual-line") return visualKey(session, text, key, count);
+    if (/^[1-9]$/.test(key) || (key === "0" && session.count !== "")) {
+        return { handled: true, session: { ...session, count: session.count + key }, text };
+    }
+
+    const alias = ALIAS_ACTIONS[key];
+    if (alias) return executeAction({ ...session, prefix: "" }, text, alias, count, keymap);
+    if (!token) return { handled: false, session, text };
 
     if (session.operator) {
-        if (/^[1-9]$/.test(key) || (key === "0" && session.count !== "")) {
-            return { handled: true, session: { ...session, count: session.count + key }, text };
-        }
         const op = session.operator;
-        if (key === "g") return { handled: true, session: { ...session, prefix: "g" }, text };
-        const cur = clampCursor(text, session.cursor);
-        if (key === op) return applyOperator(text, cur, op, lineTarget(text, cur, count || 1), session);
-        if (op === "c" && (key === "w" || key === "W")) {
-            const result = motion(text, cur, key === "w" ? "e" : "E", count);
-            if (result) return applyOperator(text, cur, "c", result, session);
+        const opAction: VimActionId = op === "d" ? "operator.delete" : op === "c" ? "operator.change" : "operator.yank";
+        const opTokens = bindingTokens(keymap, opAction);
+        const continuation = matchEntries(entries, opTokens, token);
+        const expectedLine: VimActionId = op === "d" ? "edit.deleteLine" : op === "c" ? "edit.changeLine" : "edit.yankLine";
+        if (continuation.exact[0]?.id === expectedLine) {
+            return executeAction({ ...session, prefix: "" }, text, expectedLine, count, keymap);
         }
-        const result = motion(text, cur, key, count);
-        if (result) return applyOperator(text, cur, op, result, session);
+        if (opTokens.length === 1 && opTokens[0] === token) {
+            const cur = clampCursor(text, session.cursor);
+            return applyOperator(text, cur, op, lineTarget(text, cur, count || 1), session);
+        }
+        const root = matchEntries(entries, [], token);
+        const rootExact = root.exact[0];
+        if (rootExact && (MOTION_KEYS[rootExact.id] !== undefined || rootExact.id === "operator.g")) {
+            return executeAction({ ...session, prefix: "" }, text, rootExact.id, count, keymap);
+        }
+        if (root.partial) return { handled: true, session: { ...session, prefix: token }, text };
         return { handled: true, session: { ...session, count: "", operator: "", prefix: "", replace: false }, text };
     }
 
-    return normalKey(session, text, key, count);
+    const result = matchEntries(entries, [], token);
+    if (result.exact.length) return executeAction({ ...session, prefix: "" }, text, result.exact[0].id, count, keymap);
+    if (result.partial) return { handled: true, session: { ...session, prefix: token }, text };
+    if (key.length === 1) {
+        if (session.mode === "visual" || session.mode === "visual-line") {
+            const cur = clampCursor(text, session.cursor);
+            return { handled: true, session: { ...session, cursor: cur, count: "", prefix: "" }, text };
+        }
+        return { handled: true, session: cleared(session, text), text };
+    }
+    return { handled: false, session, text };
 }
 
 export function vimPage(session: VimSession, text: string, key: VimPageKey, rows: number): VimResult {
@@ -624,6 +754,13 @@ if (import.meta.env.DEV) {
     const paged = vimPage(start, "abcd\nwxyz\nabcd", "d", pageRows(22, 22));
     const fullPage = vimPage(start, "abcd\nwxyz\nabcd", "f", pageRows(220, 22));
     const clamped = pageMotion("abcd\nxy", 3, 5, false);
+    const remap: VimKeymap = { ...DEFAULT_VIM_KEYMAP, "motion.right": "Ctrl+e", "motion.left": "a" };
+    const remapRight = vimKey(start, sample, "Ctrl+e", remap);
+    const remapLeft = vimKey(remapRight.session, sample, "a", remap);
+    const remapArrow = vimKey(start, sample, "ArrowRight", remap);
+    const gStart = vimKey(start, lines, "G");
+    const gOne = vimKey(gStart.session, gStart.text, "g");
+    const gTwo = vimKey(gOne.session, gOne.text, "g");
     const checks = [
         moved.session.cursor === 6,
         twice.session.cursor === 11,
@@ -649,6 +786,8 @@ if (import.meta.env.DEV) {
             80,
         ) === 2,
         vimKeyAlias("ArrowDown") === "j" && vimKeyAlias("Home") === "0" && vimKeyAlias("x") === "x",
+        remapRight.session.cursor === 1 && remapLeft.session.cursor === 0 && remapArrow.session.cursor === 1,
+        gStart.session.cursor === lines.indexOf("three") && gTwo.session.cursor === 0,
     ];
     if (checks.includes(false)) console.error("vim: self-check failed");
 }

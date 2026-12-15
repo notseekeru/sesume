@@ -39,7 +39,6 @@
     --grid-line: rgba(13, 21, 17, 0.05);
     --crop-mark: rgba(13, 21, 17, 0.28);
     --glass: rgba(255, 255, 255, 0.82);
-    --wash: rgba(40, 84, 255, 0.06);
     --shadow-sm: 0 1px 2px rgba(13, 21, 17, 0.06), 0 1px 1px rgba(13, 21, 17, 0.04);
     --shadow-md: 0 1px 2px rgba(13, 21, 17, 0.06), 0 10px 30px -14px rgba(13, 21, 17, 0.22);
     --shadow-lg: 0 22px 60px -18px rgba(13, 21, 17, 0.32), 0 4px 14px rgba(13, 21, 17, 0.08);
@@ -85,7 +84,6 @@
     --grid-line: rgba(255, 255, 255, 0.035);
     --crop-mark: rgba(241, 246, 242, 0.26);
     --glass: rgba(13, 19, 16, 0.82);
-    --wash: rgba(124, 155, 255, 0.08);
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
     --shadow-md: 0 1px 2px rgba(0, 0, 0, 0.5), 0 14px 34px -16px rgba(0, 0, 0, 0.55);
     --shadow-lg: 0 26px 70px -20px rgba(0, 0, 0, 0.7), 0 4px 16px rgba(0, 0, 0, 0.4);
@@ -131,7 +129,6 @@
     --grid-line: rgba(192, 202, 245, 0.04);
     --crop-mark: rgba(192, 202, 245, 0.26);
     --glass: rgba(26, 27, 38, 0.82);
-    --wash: rgba(122, 162, 247, 0.08);
     --logo-tile: #7aa2f7;
     --logo-mark: #16161e;
     --logo-dot: #16161e;
@@ -173,7 +170,6 @@
     --grid-line: rgba(205, 214, 244, 0.04);
     --crop-mark: rgba(205, 214, 244, 0.26);
     --glass: rgba(30, 30, 46, 0.82);
-    --wash: rgba(137, 180, 250, 0.08);
     --logo-tile: #89b4fa;
     --logo-mark: #11111b;
     --logo-dot: #11111b;
@@ -215,7 +211,6 @@
     --grid-line: rgba(224, 222, 244, 0.04);
     --crop-mark: rgba(224, 222, 244, 0.26);
     --glass: rgba(35, 33, 54, 0.82);
-    --wash: rgba(196, 167, 231, 0.08);
     --logo-tile: #c4a7e7;
     --logo-mark: #191724;
     --logo-dot: #191724;
@@ -257,7 +252,6 @@
     --grid-line: rgba(236, 239, 244, 0.04);
     --crop-mark: rgba(236, 239, 244, 0.26);
     --glass: rgba(43, 48, 59, 0.82);
-    --wash: rgba(136, 192, 208, 0.08);
     --logo-tile: #88c0d0;
     --logo-mark: #2e3440;
     --logo-dot: #2e3440;
@@ -299,7 +293,6 @@
     --grid-line: rgba(171, 178, 191, 0.04);
     --crop-mark: rgba(171, 178, 191, 0.26);
     --glass: rgba(40, 44, 52, 0.82);
-    --wash: rgba(97, 175, 239, 0.08);
     --logo-tile: #61afef;
     --logo-mark: #15181e;
     --logo-dot: #15181e;
@@ -341,7 +334,6 @@
     --grid-line: rgba(235, 219, 178, 0.04);
     --crop-mark: rgba(235, 219, 178, 0.26);
     --glass: rgba(40, 40, 40, 0.82);
-    --wash: rgba(254, 128, 25, 0.08);
     --logo-tile: #fe8019;
     --logo-mark: #1d2021;
     --logo-dot: #1d2021;
@@ -383,7 +375,6 @@
     --grid-line: rgba(7, 54, 66, 0.05);
     --crop-mark: rgba(7, 54, 66, 0.28);
     --glass: rgba(255, 250, 240, 0.82);
-    --wash: rgba(26, 102, 159, 0.06);
     --logo-tile: #1a669f;
     --logo-mark: #ffffff;
     --logo-dot: #ffffff;
@@ -425,10 +416,132 @@
     --grid-line: rgba(31, 35, 40, 0.05);
     --crop-mark: rgba(31, 35, 40, 0.28);
     --glass: rgba(255, 255, 255, 0.82);
-    --wash: rgba(9, 105, 218, 0.06);
     --logo-tile: #0969da;
     --logo-mark: #ffffff;
     --logo-dot: #ffffff;
+}
+
+:root[data-palette="vscode-dark-modern"] {
+    color-scheme: dark;
+    --bg: #181818;
+    --surface: #1f1f1f;
+    --surface-2: #252526;
+    --surface-3: #2d2d30;
+    --ink: #cccccc;
+    --ink-soft: #d4d4d4;
+    --muted: #9d9d9d;
+    --subtle: #8c8c8c;
+    --line: #2b2b2b;
+    --line-strong: #3c3c3c;
+    --accent: #0078d4;
+    --accent-hover: #026ec1;
+    --accent-soft: rgba(0, 120, 212, 0.16);
+    --accent-on: #ffffff;
+    --ai: #89d185;
+    --ai-soft: rgba(137, 209, 133, 0.14);
+    --ai-ink: #10200f;
+    --ok: #89d185;
+    --ok-soft: rgba(137, 209, 133, 0.12);
+    --warn: #cca700;
+    --warn-soft: rgba(204, 167, 0, 0.14);
+    --danger: #f14c4c;
+    --danger-soft: rgba(241, 76, 76, 0.14);
+    --danger-line: rgba(241, 76, 76, 0.4);
+    --code-command: #569cd6;
+    --code-math: #c586c0;
+    --code-comment: #7aa86b;
+    --mark-weak: rgba(241, 76, 76, 0.08);
+    --mark-safe: rgba(204, 167, 0, 0.08);
+    --mark-strong: rgba(137, 209, 133, 0.08);
+    --paper: #ffffff;
+    --grid-line: rgba(204, 204, 204, 0.04);
+    --crop-mark: rgba(204, 204, 204, 0.26);
+    --glass: rgba(31, 31, 31, 0.82);
+    --logo-tile: #0078d4;
+    --logo-mark: #ffffff;
+    --logo-dot: #89d185;
+}
+
+:root[data-palette="github-dark"] {
+    color-scheme: dark;
+    --bg: #0d1117;
+    --surface: #161b22;
+    --surface-2: #21262d;
+    --surface-3: #30363d;
+    --ink: #e6edf3;
+    --ink-soft: #c9d1d9;
+    --muted: #8b949e;
+    --subtle: #87909a;
+    --line: #30363d;
+    --line-strong: #484f58;
+    --accent: #2f81f7;
+    --accent-hover: #58a6ff;
+    --accent-soft: rgba(47, 129, 247, 0.15);
+    --accent-on: #0d1117;
+    --ai: #3fb950;
+    --ai-soft: rgba(63, 185, 80, 0.14);
+    --ai-ink: #04260f;
+    --ok: #3fb950;
+    --ok-soft: rgba(63, 185, 80, 0.12);
+    --warn: #d29922;
+    --warn-soft: rgba(210, 153, 34, 0.14);
+    --danger: #f85149;
+    --danger-soft: rgba(248, 81, 73, 0.14);
+    --danger-line: rgba(248, 81, 73, 0.4);
+    --code-command: #79c0ff;
+    --code-math: #d2a8ff;
+    --code-comment: #8b949e;
+    --mark-weak: rgba(248, 81, 73, 0.08);
+    --mark-safe: rgba(210, 153, 34, 0.08);
+    --mark-strong: rgba(63, 185, 80, 0.08);
+    --paper: #ffffff;
+    --grid-line: rgba(230, 237, 243, 0.04);
+    --crop-mark: rgba(230, 237, 243, 0.26);
+    --glass: rgba(22, 27, 34, 0.82);
+    --logo-tile: #2f81f7;
+    --logo-mark: #ffffff;
+    --logo-dot: #3fb950;
+}
+
+:root[data-palette="macos-dark"] {
+    color-scheme: dark;
+    --bg: #1e1e1e;
+    --surface: #2c2c2e;
+    --surface-2: #3a3a3c;
+    --surface-3: #48484a;
+    --ink: #ffffff;
+    --ink-soft: #e5e5ea;
+    --muted: #aeaeb2;
+    --subtle: #a6a6ab;
+    --line: #38383a;
+    --line-strong: #48484a;
+    --accent: #0a84ff;
+    --accent-hover: #409cff;
+    --accent-soft: rgba(10, 132, 255, 0.16);
+    --accent-on: #001d3d;
+    --ai: #30d158;
+    --ai-soft: rgba(48, 209, 88, 0.14);
+    --ai-ink: #052e10;
+    --ok: #30d158;
+    --ok-soft: rgba(48, 209, 88, 0.12);
+    --warn: #ffd60a;
+    --warn-soft: rgba(255, 214, 10, 0.14);
+    --danger: #ff5f54;
+    --danger-soft: rgba(255, 95, 84, 0.14);
+    --danger-line: rgba(255, 95, 84, 0.4);
+    --code-command: #64d2ff;
+    --code-math: #c975f7;
+    --code-comment: #a4a4a9;
+    --mark-weak: rgba(255, 95, 84, 0.08);
+    --mark-safe: rgba(255, 214, 10, 0.08);
+    --mark-strong: rgba(48, 209, 88, 0.08);
+    --paper: #ffffff;
+    --grid-line: rgba(255, 255, 255, 0.04);
+    --crop-mark: rgba(255, 255, 255, 0.26);
+    --glass: rgba(44, 44, 46, 0.82);
+    --logo-tile: #0a84ff;
+    --logo-mark: #ffffff;
+    --logo-dot: #30d158;
 }
 
 *,
@@ -763,13 +876,6 @@ kbd {
     opacity: 1;
 }
 
-.btn.title-switch {
-    width: 26px;
-    height: 26px;
-    flex: none;
-    color: var(--muted);
-}
-
 .hint {
     font-size: 12px;
     line-height: 1.4;
@@ -823,6 +929,12 @@ kbd {
 .rail .btn.icon {
     width: 32px;
     height: 32px;
+}
+
+.rail .btn.icon[aria-pressed="true"] {
+    background: var(--accent-soft);
+    border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+    color: var(--accent);
 }
 
 .rail-foot {
@@ -1070,11 +1182,8 @@ kbd {
     display: flex;
     flex-direction: column;
     background-color: var(--bg);
-    background-image: radial-gradient(60% 40% at 50% 0%, var(--wash), transparent 70%), linear-gradient(var(--grid-line) 1px, transparent 1px), linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
-    background-size:
-        100% 100%,
-        32px 32px,
-        32px 32px;
+    background-image: linear-gradient(var(--grid-line) 1px, transparent 1px), linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+    background-size: 32px 32px;
 }
 
 .topbar {
@@ -1096,53 +1205,6 @@ kbd {
     display: flex;
     align-items: center;
     gap: 6px;
-}
-
-.resume-pop {
-    position: absolute;
-    top: calc(100% + 10px);
-    left: 0;
-    z-index: 60;
-    width: 300px;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 6px;
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    background: var(--surface);
-    box-shadow: var(--shadow-md);
-    animation: resume-pop-in var(--fast) var(--ease);
-}
-
-@keyframes resume-pop-in {
-    from {
-        opacity: 0;
-        transform: translateY(-4px);
-    }
-
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
-}
-
-.resume-pop-head {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px 8px 6px;
-    color: var(--ink-soft);
-    font-size: 12px;
-    font-weight: 600;
-}
-
-.resume-pop-count {
-    margin-left: auto;
-    font-family: var(--font-mono);
-    font-size: 11px;
-    color: var(--muted);
-    font-variant-numeric: tabular-nums;
 }
 
 .resume-new {
@@ -1181,15 +1243,6 @@ kbd {
     flex: 1;
     width: auto;
     min-width: 0;
-}
-
-.resume-pop-foot {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    margin-top: 2px;
-    padding-top: 6px;
-    border-top: 1px solid var(--line);
 }
 
 .theme-toggle span {
@@ -3126,14 +3179,6 @@ body.resizing .splitter::after {
 
     .pane-seg {
         display: none;
-    }
-
-    .resume-pop {
-        position: fixed;
-        top: 52px;
-        left: 10px;
-        width: min(340px, calc(100vw - 20px));
-        max-height: 60vh;
     }
 
     .theme-picker {

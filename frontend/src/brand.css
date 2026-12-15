@@ -1,0 +1,13 @@
+.review-label svg {
+    color: color-mix(in srgb, var(--ai) 35%, var(--ink));
+}
+
+.empty .empty-badge {
+    border: 1px solid color-mix(in srgb, var(--ai) 45%, transparent);
+    background: var(--ai-soft);
+    color: color-mix(in srgb, var(--ai) 35%, var(--ink));
+}
+
+.empty .empty-badge svg {
+    color: inherit;
+}

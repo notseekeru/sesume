@@ -1,12 +1,20 @@
 import { type CSSProperties, type KeyboardEvent, type MouseEvent, type Ref, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { tokenize } from "../lib/latex";
 import { callByLine, type LineCall, lineOf, type Suggestion } from "../lib/resumeText";
-import { normalCursorFromInsert, pageLineCount, pageRows, type VimMode, type VimPageKey, type VimSession, vimKey, vimKeyAlias, vimPage, vimSession, visualDomRange } from "../lib/vim";
+import { normalCursorFromInsert, pageLineCount, pageRows, type VimMode, type VimPageKey, type VimResult, type VimSession, vimKey, vimPage, vimSession, visualDomRange } from "../lib/vim";
+import { actionForKeymapToken, DEFAULT_VIM_KEYMAP, keymapMode, type VimActionId, type VimKeymap, vimEventToken } from "../lib/vimKeymap";
 
 // AI HERE: wrapped source measures per-line heights from the mirror layer so the gutter, hover mapping and
 // ghost card follow wrapped lines. Ceiling: every edit reads each line box in the DOM. Upgrade path: CodeMirror 6.
 const LINE_HEIGHT = 22;
 const PAD_TOP = 14;
+
+const PAGE_KEYS: Partial<Record<VimActionId, VimPageKey>> = {
+    "page.halfDown": "d",
+    "page.halfUp": "u",
+    "page.fullDown": "f",
+    "page.fullUp": "b",
+};
 
 export interface CodeEditorProps {
     value: string;
@@ -17,6 +25,7 @@ export interface CodeEditorProps {
     focus: { quote: string; n: number } | null;
     placeholder: string;
     vim: boolean;
+    keymap?: VimKeymap;
     onVimMode: (mode: VimMode) => void;
     onUndo: () => void;
     onRedo: () => void;
@@ -59,7 +68,7 @@ function applySelection(node: HTMLTextAreaElement, session: VimSession, text: st
     node.setSelectionRange(at, at);
 }
 
-export function CodeEditor({ value, latex, marks, suggestions, ghost, focus, placeholder, vim, onVimMode, onUndo, onRedo, onChange, ref }: CodeEditorProps) {
+export function CodeEditor({ value, latex, marks, suggestions, ghost, focus, placeholder, vim, keymap = DEFAULT_VIM_KEYMAP, onVimMode, onUndo, onRedo, onChange, ref }: CodeEditorProps) {
     const layer = useRef<HTMLPreElement>(null);
     const area = useRef<HTMLTextAreaElement>(null);
     const gutter = useRef<HTMLDivElement>(null);
@@ -289,28 +298,60 @@ export function CodeEditor({ value, latex, marks, suggestions, ghost, focus, pla
         applySelection(node, result.session, text);
     }
 
+    function applyResult(node: HTMLTextAreaElement, text: string, result: VimResult) {
+        setSession(result.session);
+        if (result.undo) {
+            if (result.undo === "undo") onUndo();
+            else onRedo();
+            queueCaret(result.session.cursor);
+            return;
+        }
+        if (result.text !== text) {
+            pending.current = selectionFor(result.session, result.text);
+            onChange(result.text);
+            return;
+        }
+        applySelection(node, result.session, text);
+    }
+
     function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
         if (!vim) return;
         const node = event.currentTarget;
         const text = node.value;
         if (event.ctrlKey || event.metaKey || event.altKey) {
             const plainCtrl = event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
-            const key = event.key.toLowerCase();
-            if (plainCtrl && key === "r") {
+            const token = plainCtrl ? vimEventToken(event.key, true) : null;
+            const action = plainCtrl && token ? actionForKeymapToken(keymap, token, keymapMode(session.mode)) : null;
+            if (plainCtrl && event.key.toLowerCase() === "r") {
                 event.preventDefault();
                 event.stopPropagation();
-                if (session.mode !== "normal") return;
+                if (session.mode === "normal" && action === "edit.redo") {
+                    setSession((current) => ({ ...current, count: "", operator: "", prefix: "", replace: false, anchor: current.cursor }));
+                    queueCaret(session.cursor);
+                    onRedo();
+                    return;
+                }
+                if (!action || session.mode === "insert" || action === "edit.redo") return;
+            }
+            if (!plainCtrl || !token || !action || session.mode === "insert") return;
+            const pageKey = PAGE_KEYS[action];
+            event.preventDefault();
+            event.stopPropagation();
+            if (pageKey) {
+                const base = session.mode === "normal" ? { ...session, cursor: node.selectionStart } : session;
+                pageJump(node, text, base, pageKey);
+                return;
+            }
+            if (action === "edit.redo") {
                 setSession((current) => ({ ...current, count: "", operator: "", prefix: "", replace: false, anchor: current.cursor }));
                 queueCaret(session.cursor);
                 onRedo();
                 return;
             }
-            if (session.mode !== "insert" && plainCtrl && (key === "d" || key === "u" || key === "f" || key === "b")) {
-                event.preventDefault();
-                event.stopPropagation();
-                const base = session.mode === "normal" ? { ...session, cursor: node.selectionStart } : session;
-                pageJump(node, text, base, key as VimPageKey);
-            }
+            const base = session.mode === "normal" ? { ...session, cursor: node.selectionStart } : session;
+            const result = vimKey(base, text, token, keymap);
+            if (!result.handled) return;
+            applyResult(node, text, result);
             return;
         }
         if (event.nativeEvent.isComposing) return;
@@ -330,27 +371,33 @@ export function CodeEditor({ value, latex, marks, suggestions, ghost, focus, pla
             pageJump(node, text, base, event.key === "PageUp" ? "b" : "f");
             return;
         }
+        const plainToken = vimEventToken(event.key);
+        const action = plainToken ? actionForKeymapToken(keymap, plainToken, keymapMode(session.mode)) : null;
+        if (action === "edit.redo") {
+            event.preventDefault();
+            event.stopPropagation();
+            setSession((current) => ({ ...current, count: "", operator: "", prefix: "", replace: false, anchor: current.cursor }));
+            queueCaret(session.cursor);
+            onRedo();
+            return;
+        }
+        const pageKey = action ? PAGE_KEYS[action] : undefined;
+        if (pageKey) {
+            event.preventDefault();
+            event.stopPropagation();
+            const base = session.mode === "normal" ? { ...session, cursor: node.selectionStart } : session;
+            pageJump(node, text, base, pageKey);
+            return;
+        }
         const base = session.mode === "normal" ? { ...session, cursor: node.selectionStart } : session;
-        const result = vimKey(base, text, vimKeyAlias(event.key));
+        const result = vimKey(base, text, event.key, keymap);
         if (!result.handled) {
             if (event.key !== "Tab") event.preventDefault();
             return;
         }
         event.preventDefault();
         if (event.key === "Escape") event.stopPropagation();
-        setSession(result.session);
-        if (result.undo) {
-            if (result.undo === "undo") onUndo();
-            else onRedo();
-            queueCaret(result.session.cursor);
-            return;
-        }
-        if (result.text !== text) {
-            pending.current = selectionFor(result.session, result.text);
-            onChange(result.text);
-            return;
-        }
-        applySelection(node, result.session, text);
+        applyResult(node, text, result);
     }
 
     return (

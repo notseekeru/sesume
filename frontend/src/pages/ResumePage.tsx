@@ -2,12 +2,14 @@ import { type CSSProperties, Fragment, type PointerEvent, useCallback, useEffect
 import { Link } from "react-router-dom";
 import { CodeEditor, type CodeEditorHandle } from "../components/CodeEditor";
 import { type Command, CommandPalette } from "../components/CommandPalette";
-import { FileTree } from "../components/FileTree";
-import { AlertTriangle, ChevronDown, Code, ExternalLink, Eye, FileText, Info, LogOut, Minus, Monitor, Moon, Plus, Redo, RotateCw, Save, Search, Sparkles, Sun, Trash, Undo, Upload, User, Wand } from "../components/Icons";
+import { Explorer } from "../components/Explorer";
+import { AlertTriangle, Code, ExternalLink, Eye, FileText, Folder as FolderIcon, Gear, Info, Keyboard, LogOut, Menu, Minus, Monitor, Moon, Plus, Redo, RotateCw, Save, Search, Sparkles, Sun, Trash, Undo, Upload, User, Wand } from "../components/Icons";
 import { Logo } from "../components/Logo";
 import { PdfView } from "../components/PdfView";
 import { ReviewPanel } from "../components/ReviewPanel";
+import { Settings } from "../components/Settings";
 import { ThemeToggle } from "../components/ThemeToggle";
+import { VimKeymap } from "../components/VimKeymap";
 import {
     ApiError,
     compileLatex,
@@ -38,6 +40,7 @@ import { SAMPLE_NAME, SAMPLE_RESUME } from "../lib/sample";
 import { DEFAULT_PALETTE, loadPalette, loadTheme, nextTheme, type PaletteId, paletteById, savePalette, saveTheme, THEME_LABEL, type ThemePref } from "../lib/theme";
 import { toLatex } from "../lib/toLatex";
 import { VIM_KEY, VIM_LABEL, VIM_MODE_TEXT, type VimMode } from "../lib/vim";
+import { loadVimKeymap, resetVimKeymap, saveVimKeymap, type VimKeymap as VimKeymapConfig } from "../lib/vimKeymap";
 
 interface Draft {
     id: string | null;
@@ -57,6 +60,8 @@ const PANELS: Panel[] = ["editor", "pdf", "review"];
 const PANEL_LABEL: Record<Panel, string> = { editor: "Editor", pdf: "PDF", review: "Review" };
 const LAYOUT_KEY = "sesume.layout";
 const TREE_KEY = "sesume.tree";
+const EXPLORER_KEY = "sesume.explorer";
+const EXPLORER_QUERY = "(min-width: 1024px)";
 const SHOW_SHARE = 0.3;
 const MIN_SHARE = 0.16;
 const EMPTY: Draft = { id: null, name: "", text: "", folderId: null };
@@ -163,6 +168,18 @@ function loadTree(): Set<string> {
     }
 }
 
+function loadExplorerOpen(): boolean {
+    const fallback = window.matchMedia(EXPLORER_QUERY).matches;
+    try {
+        const raw = localStorage.getItem(EXPLORER_KEY);
+        if (raw === "1") return true;
+        if (raw === "0") return false;
+        return fallback;
+    } catch {
+        return fallback;
+    }
+}
+
 function folderTrail(folders: Folder[], id: string | null): string[] {
     const map = new Map(folders.map((folder) => [folder.id, folder]));
     const trail: string[] = [];
@@ -226,12 +243,15 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
     const [palette, setPalette] = useState<PaletteId>(loadPalette);
     const [vim, setVim] = useState(loadVim);
     const [vimMode, setVimMode] = useState<VimMode>("normal");
+    const [keymap, setKeymap] = useState(loadVimKeymap);
+    const [keymapOpen, setKeymapOpen] = useState(false);
+    const [settingsOpen, setSettingsOpen] = useState(false);
+    const [explorerOpen, setExplorerOpen] = useState(loadExplorerOpen);
+    const [drawerOpen, setDrawerOpen] = useState(false);
     const [commandsOpen, setCommandsOpen] = useState(false);
-    const [switcher, setSwitcher] = useState(false);
     const compact = useCompact();
     const burst = useRef(0);
     const columns = useRef<HTMLDivElement>(null);
-    const switcherRef = useRef<HTMLDivElement>(null);
     const titleRef = useRef<HTMLInputElement>(null);
     const editorRef = useRef<CodeEditorHandle>(null);
     const defaultedTree = useRef(false);
@@ -267,6 +287,21 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
         }, 150);
         return () => window.clearTimeout(timer);
     }, [layout]);
+
+    useEffect(() => {
+        if (!compact && drawerOpen) setDrawerOpen(false);
+    }, [compact, drawerOpen]);
+
+    useEffect(() => {
+        if (!compact || !drawerOpen) return;
+        function key(event: KeyboardEvent) {
+            if (event.key !== "Escape" || event.defaultPrevented || commandsOpen || keymapOpen || settingsOpen) return;
+            event.preventDefault();
+            setDrawerOpen(false);
+        }
+        window.addEventListener("keydown", key);
+        return () => window.removeEventListener("keydown", key);
+    }, [compact, drawerOpen, commandsOpen, keymapOpen, settingsOpen]);
 
     useEffect(() => {
         try {
@@ -326,24 +361,6 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
     }, [load]);
 
     useEffect(() => {
-        if (!switcher) return;
-        function down(event: globalThis.PointerEvent) {
-            const target = event.target as Element | null;
-            if (target?.closest(".theme-picker")) return;
-            if (!switcherRef.current?.contains(event.target as Node)) setSwitcher(false);
-        }
-        function key(event: KeyboardEvent) {
-            if (event.key === "Escape" && !document.activeElement?.closest(".theme-picker")) setSwitcher(false);
-        }
-        window.addEventListener("pointerdown", down);
-        window.addEventListener("keydown", key);
-        return () => {
-            window.removeEventListener("pointerdown", down);
-            window.removeEventListener("keydown", key);
-        };
-    }, [switcher]);
-
-    useEffect(() => {
         void loadReview(draft.id);
     }, [draft.id, loadReview]);
 
@@ -356,6 +373,42 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
         } catch {
             return;
         }
+    }
+
+    function openSettings() {
+        setKeymapOpen(false);
+        setSettingsOpen(true);
+    }
+
+    function setDesktopExplorer(open: boolean) {
+        setExplorerOpen(open);
+        try {
+            localStorage.setItem(EXPLORER_KEY, open ? "1" : "0");
+        } catch {
+            return;
+        }
+    }
+
+    function toggleExplorer() {
+        if (compact) {
+            setDrawerOpen((value) => !value);
+            return;
+        }
+        setDesktopExplorer(!explorerOpen);
+    }
+
+    function closeExplorer() {
+        if (compact) setDrawerOpen(false);
+        else setDesktopExplorer(false);
+    }
+
+    function changeKeymap(next: VimKeymapConfig) {
+        setKeymap(next);
+        saveVimKeymap(next);
+    }
+
+    function resetKeymap() {
+        setKeymap(resetVimKeymap());
     }
 
     function togglePanel(panel: Panel) {
@@ -464,9 +517,15 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
 
     useEffect(() => {
         function key(event: KeyboardEvent) {
+            if (keymapOpen || settingsOpen) return;
             if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
                 event.preventDefault();
                 setCommandsOpen((value) => !value);
+                return;
+            }
+            if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "b") {
+                event.preventDefault();
+                toggleExplorer();
                 return;
             }
             const { action, prevent } = shortcut(event, showEditor, dirty, busy);
@@ -719,6 +778,18 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
         { id: "save", group: "Actions", label: "Save", hint: `${MOD} S`, icon: <Save size={16} />, disabled: busy || !dirty, run: () => void save() },
         { id: "review", group: "Actions", label: "Review resume", icon: <Sparkles size={16} />, disabled: busy || draft.id === null || dirty, run: () => void reviewCurrent() },
         { id: "vim", group: "Actions", label: "Toggle Vim mode", hint: vim ? "On" : "Off", keywords: "vim modal keyboard editor", icon: <Code size={16} />, run: toggleVim },
+        {
+            id: "keymap",
+            group: "Actions",
+            label: "Edit Vim keymap",
+            keywords: "vim bindings remap keys",
+            icon: <Keyboard size={16} />,
+            run: () => {
+                setSettingsOpen(false);
+                setKeymapOpen(true);
+            },
+        },
+        { id: "settings", group: "Actions", label: "Open settings", keywords: "preferences options configuration appearance account", icon: <Gear size={16} />, run: openSettings },
     ];
     if (!latex && draft.text.trim() !== "") commands.push({ id: "convert", group: "Actions", label: "Convert to LaTeX", icon: <Wand size={16} />, run: convertToLatex });
     if (draft.id) commands.push({ id: "new", group: "Actions", label: "New resume", icon: <Plus size={16} />, run: () => startNew() });
@@ -734,6 +805,7 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
             run: () => togglePanel(panel),
         });
     }
+    commands.push({ id: "explorer", group: "Panes", label: "Toggle file explorer", hint: `${MOD} B`, keywords: "files sidebar tree explorer", icon: <FolderIcon size={16} />, run: toggleExplorer });
     if (!compact) commands.push({ id: "reset-layout", group: "Panes", label: "Reset pane layout", icon: <RotateCw size={16} />, run: () => setLayout(DEFAULT_LAYOUT) });
     for (const row of rows) {
         if (row.id === draft.id) continue;
@@ -755,25 +827,23 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
     };
 
     const accountRow = email ? (
-        <button
-            type="button"
-            className="switcher-row account"
-            title={email}
-            aria-label={`Sign out (${email})`}
-            onClick={() => {
-                setSwitcher(false);
-                void signOut();
-            }}
-        >
+        <button type="button" className="switcher-row account" title={email} aria-label={`Sign out (${email})`} onClick={() => void signOut()}>
             <LogOut size={15} />
             <span>Sign out</span>
         </button>
     ) : (
-        <Link className="switcher-row" to="/login" aria-label="Sign in" onClick={() => setSwitcher(false)}>
+        <Link className="switcher-row" to="/login" aria-label="Sign in">
             <User size={15} />
             <span>Sign in</span>
         </Link>
     );
+
+    const compactFooter = compact ? (
+        <>
+            <ThemeToggle pref={theme} palette={palette} onModeChange={changeTheme} onPaletteChange={changePalette} />
+            {accountRow}
+        </>
+    ) : undefined;
 
     return (
         <div className="studio">
@@ -781,6 +851,9 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
                 <div className="rail-brand">
                     <Logo />
                 </div>
+                <button type="button" className="btn icon quiet" aria-label="Files" aria-pressed={explorerOpen} aria-keyshortcuts="Control+B Meta+B" title={`Files (${MOD} B)`} onClick={toggleExplorer}>
+                    <FolderIcon size={16} />
+                </button>
                 {draft.id && (
                     <button type="button" className="btn icon quiet" aria-label="New resume" title="+ New" onClick={() => startNew()}>
                         <Plus size={16} />
@@ -789,30 +862,40 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
                 <div className="rail-foot">
                     <ThemeToggle pref={theme} palette={palette} onModeChange={changeTheme} onPaletteChange={changePalette} />
                     {accountRow}
+                    <button type="button" className="btn icon quiet" aria-label="Settings" aria-haspopup="dialog" aria-expanded={settingsOpen} title="Settings" onClick={openSettings}>
+                        <Gear size={16} />
+                    </button>
                 </div>
             </aside>
+            {(compact ? drawerOpen : explorerOpen) && (
+                <>
+                    {compact && <button type="button" className="explorer-scrim" aria-label="Close explorer" tabIndex={-1} onClick={closeExplorer} />}
+                    <Explorer
+                        folders={folders}
+                        rows={rows}
+                        activeId={draft.id}
+                        dirty={dirty}
+                        expanded={expanded}
+                        onCreateFolder={makeFolder}
+                        onNewFile={newFileIn}
+                        onToggleFolder={toggleFolder}
+                        onOpen={(id) => void open(id)}
+                        onClose={closeExplorer}
+                        onCollapseAll={() => setExpanded(new Set())}
+                        compact={compact}
+                        footer={compactFooter}
+                    />
+                </>
+            )}
             <div className="stage">
                 <header className="topbar">
-                    <div className="title-wrap" ref={switcherRef}>
-                        <input ref={titleRef} className="title-input" value={draft.name} maxLength={80} placeholder="Untitled resume" aria-label="Resume name" onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} />
-                        <button type="button" className="btn icon quiet title-switch" aria-label="Switch resume" aria-haspopup="menu" aria-expanded={switcher} aria-controls="resume-switcher" onClick={() => setSwitcher((value) => !value)}>
-                            <ChevronDown size={14} />
+                    {compact && (
+                        <button type="button" className="btn icon quiet topbar-explorer" aria-label="Toggle file explorer" aria-pressed={drawerOpen} aria-keyshortcuts="Control+B Meta+B" title={`Files (${MOD} B)`} onClick={toggleExplorer}>
+                            <Menu size={16} />
                         </button>
-                        {switcher && (
-                            <div id="resume-switcher" className="resume-pop" role="menu" aria-label="Resumes">
-                                <div className="resume-pop-head">
-                                    <span>Resumes</span>
-                                    <span className="resume-pop-count">{rows.length}</span>
-                                </div>
-                                <FileTree folders={folders} rows={rows} activeId={draft.id} dirty={dirty} expanded={expanded} onToggle={toggleFolder} onOpen={(id) => void open(id)} onNewFile={newFileIn} onCreateFolder={makeFolder} onClose={() => setSwitcher(false)} />
-                                {compact && (
-                                    <div className="resume-pop-foot">
-                                        <ThemeToggle pref={theme} palette={palette} onModeChange={changeTheme} onPaletteChange={changePalette} />
-                                        {accountRow}
-                                    </div>
-                                )}
-                            </div>
-                        )}
+                    )}
+                    <div className="title-wrap">
+                        <input ref={titleRef} className="title-input" value={draft.name} maxLength={80} placeholder="Untitled resume" aria-label="Resume name" onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} />
                     </div>
                     <div className="topbar-tools">
                         {!compact && (
@@ -834,6 +917,11 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
                             <span className="cmd-label">Jump to</span>
                             <kbd>{MOD} K</kbd>
                         </button>
+                        {compact && (
+                            <button type="button" className="btn icon quiet" aria-label="Settings" aria-haspopup="dialog" aria-expanded={settingsOpen} title="Settings" onClick={openSettings}>
+                                <Gear size={16} />
+                            </button>
+                        )}
                         <button type="button" className="btn primary save" disabled={busy || !dirty} title="Save (Ctrl/Cmd+S)" aria-keyshortcuts="Control+S Meta+S" onClick={() => void save()}>
                             <Save size={15} />
                             <span>{busy ? "Saving..." : "Save"}</span>
@@ -898,6 +986,18 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
                                                 <div className="actions">
                                                     <button type="button" className="btn quiet vim-toggle" aria-pressed={vim} aria-label={vim ? "Disable Vim mode" : "Enable Vim mode"} title={vim ? "Disable Vim mode" : "Enable Vim mode"} onClick={toggleVim}>
                                                         VIM
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        className="btn icon quiet"
+                                                        aria-label="Edit Vim keymap"
+                                                        title="Edit Vim keymap"
+                                                        onClick={() => {
+                                                            setSettingsOpen(false);
+                                                            setKeymapOpen(true);
+                                                        }}
+                                                    >
+                                                        <Keyboard size={15} />
                                                     </button>
                                                     {!latex && draft.text.trim() !== "" && (
                                                         <button type="button" className="btn quiet convert" aria-label="Convert to LaTeX" title="Convert to LaTeX" onClick={convertToLatex}>
@@ -984,7 +1084,22 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
                                                     </div>
                                                 </div>
                                             ) : (
-                                                <CodeEditor ref={editorRef} value={draft.text} latex={latex} marks={review?.lines ?? []} suggestions={suggestions} ghost={hover} focus={focus} placeholder="Paste your resume here..." vim={vim} onVimMode={setVimMode} onUndo={undo} onRedo={redo} onChange={editText} />
+                                                <CodeEditor
+                                                    ref={editorRef}
+                                                    value={draft.text}
+                                                    latex={latex}
+                                                    marks={review?.lines ?? []}
+                                                    suggestions={suggestions}
+                                                    ghost={hover}
+                                                    focus={focus}
+                                                    placeholder="Paste your resume here..."
+                                                    vim={vim}
+                                                    keymap={keymap}
+                                                    onVimMode={setVimMode}
+                                                    onUndo={undo}
+                                                    onRedo={redo}
+                                                    onChange={editText}
+                                                />
                                             )}
                                         </>
                                     )}
@@ -1074,6 +1189,27 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
                 </footer>
             </div>
             <CommandPalette open={commandsOpen} commands={commands} onClose={() => setCommandsOpen(false)} />
+            <VimKeymap open={keymapOpen} keymap={keymap} onChange={changeKeymap} onReset={resetKeymap} onClose={() => setKeymapOpen(false)} />
+            <Settings
+                open={settingsOpen}
+                onClose={() => setSettingsOpen(false)}
+                pref={theme}
+                palette={palette}
+                onModeChange={changeTheme}
+                onPaletteChange={changePalette}
+                vim={vim}
+                onToggleVim={toggleVim}
+                onEditKeymap={() => {
+                    setSettingsOpen(false);
+                    setKeymapOpen(true);
+                }}
+                explorer={explorerOpen}
+                onToggleExplorer={toggleExplorer}
+                onResetLayout={resetLayout}
+                email={email}
+                onSignIn={() => window.location.assign("/login")}
+                onSignOut={signOut}
+            />
         </div>
     );
 }
