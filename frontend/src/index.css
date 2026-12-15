@@ -46,6 +46,11 @@
     --logo-tile: #0d1511;
     --logo-mark: #f1f6f2;
     --logo-dot: #c7f464;
+    --hl-action: #ef9493;
+    --hl-hard: #e9b877;
+    --hl-soft: #f7dd96;
+    --hl-metric: #94ef99;
+    --hl-achievement: #a5cef2;
 }
 
 [data-theme="dark"] {
@@ -91,6 +96,11 @@
     --logo-tile: #c7f464;
     --logo-mark: #0d1511;
     --logo-dot: #0d1511;
+    --hl-action: #f59a9a;
+    --hl-hard: #efc18d;
+    --hl-soft: #f4e18e;
+    --hl-metric: #a3e6b2;
+    --hl-achievement: #a6bbf8;
 }
 
 :root[data-palette="tokyo-night"] {
@@ -132,6 +142,11 @@
     --logo-tile: #7aa2f7;
     --logo-mark: #16161e;
     --logo-dot: #16161e;
+    --hl-action: #f79ab2;
+    --hl-hard: #edc58e;
+    --hl-soft: #f1e09b;
+    --hl-metric: #aee39f;
+    --hl-achievement: #a4bcf8;
 }
 
 :root[data-palette="catppuccin-mocha"] {
@@ -173,6 +188,11 @@
     --logo-tile: #89b4fa;
     --logo-mark: #11111b;
     --logo-dot: #11111b;
+    --hl-action: #f6a8be;
+    --hl-hard: #f5c59d;
+    --hl-soft: #f7e7b6;
+    --hl-metric: #b4edb2;
+    --hl-achievement: #afcbfb;
 }
 
 :root[data-palette="rose-pine-moon"] {
@@ -214,6 +234,11 @@
     --logo-tile: #c4a7e7;
     --logo-mark: #191724;
     --logo-dot: #191724;
+    --hl-action: #f2a3b7;
+    --hl-hard: #f5cc98;
+    --hl-soft: #f4dfaa;
+    --hl-metric: #b2dfe5;
+    --hl-achievement: #d4c1ef;
 }
 
 :root[data-palette="nord"] {
@@ -255,6 +280,11 @@
     --logo-tile: #88c0d0;
     --logo-mark: #2e3440;
     --logo-dot: #2e3440;
+    --hl-action: #eea9b0;
+    --hl-hard: #e5c69d;
+    --hl-soft: #ecdfae;
+    --hl-metric: #bad2ab;
+    --hl-achievement: #a8cfdc;
 }
 
 :root[data-palette="one-dark"] {
@@ -296,6 +326,11 @@
     --logo-tile: #61afef;
     --logo-mark: #15181e;
     --logo-dot: #15181e;
+    --hl-action: #f49fa4;
+    --hl-hard: #e9ba90;
+    --hl-soft: #f0d9a5;
+    --hl-metric: #b7d7a2;
+    --hl-achievement: #9dc8f3;
 }
 
 :root[data-palette="gruvbox-dark"] {
@@ -337,6 +372,11 @@
     --logo-tile: #fe8019;
     --logo-mark: #1d2021;
     --logo-dot: #1d2021;
+    --hl-action: #f79b8c;
+    --hl-hard: #f3b27d;
+    --hl-soft: #f0d38b;
+    --hl-metric: #c8cf90;
+    --hl-achievement: #a2c8bc;
 }
 
 :root[data-palette="solarized-light"] {
@@ -378,6 +418,11 @@
     --logo-tile: #1a669f;
     --logo-mark: #ffffff;
     --logo-dot: #ffffff;
+    --hl-action: #e9a39c;
+    --hl-hard: #edbd96;
+    --hl-soft: #eedea1;
+    --hl-metric: #b8d6ae;
+    --hl-achievement: #9fccd2;
 }
 
 :root[data-palette="github-light"] {
@@ -419,6 +464,11 @@
     --logo-tile: #0969da;
     --logo-mark: #ffffff;
     --logo-dot: #ffffff;
+    --hl-action: #f1a4a7;
+    --hl-hard: #eec19c;
+    --hl-soft: #f2e0a5;
+    --hl-metric: #a7d8b5;
+    --hl-achievement: #a2c8f0;
 }
 
 :root[data-palette="vscode-dark-modern"] {
@@ -460,6 +510,11 @@
     --logo-tile: #0078d4;
     --logo-mark: #ffffff;
     --logo-dot: #89d185;
+    --hl-action: #f3a0a0;
+    --hl-hard: #ecbf8b;
+    --hl-soft: #efda97;
+    --hl-metric: #aae2ae;
+    --hl-achievement: #9bcaf0;
 }
 
 :root[data-palette="github-dark"] {
@@ -501,6 +556,11 @@
     --logo-tile: #2f81f7;
     --logo-mark: #ffffff;
     --logo-dot: #3fb950;
+    --hl-action: #f59c97;
+    --hl-hard: #ebbc8c;
+    --hl-soft: #f1dd9c;
+    --hl-metric: #a1e1ae;
+    --hl-achievement: #98c4f4;
 }
 
 :root[data-palette="macos-dark"] {
@@ -542,6 +602,11 @@
     --logo-tile: #0a84ff;
     --logo-mark: #ffffff;
     --logo-dot: #30d158;
+    --hl-action: #f79a92;
+    --hl-hard: #f1c389;
+    --hl-soft: #f5e291;
+    --hl-metric: #a3e7b4;
+    --hl-achievement: #9bc9f7;
 }
 
 *,
@@ -1692,6 +1757,12 @@ body.resizing .splitter::after {
     color: var(--ink);
 }
 
+.highlight-toggle[aria-pressed="true"] {
+    border-color: var(--line);
+    background: var(--surface-2);
+    color: var(--ink);
+}
+
 .vim-badge {
     display: inline-flex;
     align-items: center;
@@ -2140,6 +2211,26 @@ body.resizing .splitter::after {
     height: 13px;
 }
 
+.pdf-mark[data-kind="action"] {
+    background: var(--hl-action);
+}
+
+.pdf-mark[data-kind="hard"] {
+    background: var(--hl-hard);
+}
+
+.pdf-mark[data-kind="soft"] {
+    background: var(--hl-soft);
+}
+
+.pdf-mark[data-kind="metric"] {
+    background: var(--hl-metric);
+}
+
+.pdf-mark[data-kind="achievement"] {
+    background: var(--hl-achievement);
+}
+
 .pdf-view {
     position: relative;
     flex: 1;
@@ -2195,11 +2286,28 @@ body.resizing .splitter::after {
     border-bottom: 1px solid var(--crop-mark);
 }
 
+.pdf-page-wrap {
+    position: relative;
+    width: var(--page-width, 100%);
+    margin-inline: auto;
+}
+
+.pdf-mark-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    mix-blend-mode: multiply;
+}
+
+.pdf-mark {
+    position: absolute;
+    border-radius: 2px;
+}
+
 .pdf-page {
     display: block;
-    width: var(--page-width, 100%);
+    width: 100%;
     height: auto;
-    margin-inline: auto;
     border: 1px solid rgba(13, 21, 17, 0.08);
     border-radius: 2px;
     background: var(--paper);

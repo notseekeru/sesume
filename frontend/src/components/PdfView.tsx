@@ -1,17 +1,47 @@
 import type { PDFDocumentLoadingTask } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { type CSSProperties, type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { type HighlightRect, highlightRects, type PdfTextItem } from "../lib/highlight";
 
 const SETTLE_MS = 250;
 const PIXEL_RATIO_CAP = 2;
 
 // AI HERE: pages rasterize at fit width and zoom scales them with CSS. Ceiling: past 100% the bitmap is
 // interpolated. Upgrade path: re-render the visible pages at the zoomed scale once the gesture settles.
-export function PdfView({ data, zoom, onZoom, onReset }: { data: Uint8Array; zoom: number; onZoom: (dir: number) => void; onReset: () => void }) {
+export function PdfView({ data, zoom, onZoom, onReset, highlight }: { data: Uint8Array; zoom: number; onZoom: (dir: number) => void; onReset: () => void; highlight: boolean }) {
     const view = useRef<HTMLDivElement>(null);
     const host = useRef<HTMLDivElement>(null);
     const [width, setWidth] = useState(0);
     const [error, setError] = useState<string | null>(null);
+    const marks = useRef<HighlightRect[][]>([]);
+    const layers = useRef<HTMLDivElement[]>([]);
+    const highlightRef = useRef(highlight);
+    highlightRef.current = highlight;
+    const paintRef = useRef<() => void>(() => undefined);
+    const paint = () => {
+        layers.current.forEach((layer, index) => {
+            if (!layer) return;
+            const rects = highlightRef.current ? (marks.current[index] ?? []) : [];
+            layer.replaceChildren(
+                ...rects.map((rect) => {
+                    const mark = document.createElement("span");
+                    mark.className = "pdf-mark";
+                    mark.dataset.kind = rect.kind;
+                    mark.style.left = `${rect.left * 100}%`;
+                    mark.style.top = `${rect.top * 100}%`;
+                    mark.style.width = `${rect.width * 100}%`;
+                    mark.style.height = `${rect.height * 100}%`;
+                    return mark;
+                }),
+            );
+        });
+    };
+    paintRef.current = paint;
+
+    useEffect(() => {
+        highlightRef.current = highlight;
+        paintRef.current();
+    }, [highlight]);
 
     useEffect(() => {
         const node = host.current;
@@ -47,6 +77,8 @@ export function PdfView({ data, zoom, onZoom, onReset }: { data: Uint8Array; zoo
         let alive = true;
         let task: PDFDocumentLoadingTask | null = null;
         setError(null);
+        marks.current = [];
+        layers.current = [];
         node.replaceChildren();
 
         (async () => {
@@ -65,9 +97,19 @@ export function PdfView({ data, zoom, onZoom, onReset }: { data: Uint8Array; zoo
                 canvas.width = Math.floor(viewport.width);
                 canvas.height = Math.floor(viewport.height);
                 await page.render({ canvas, viewport }).promise;
-                page.cleanup();
                 if (!alive) break;
-                node.append(canvas);
+                const layer = document.createElement("div");
+                layer.className = "pdf-mark-layer";
+                const wrap = document.createElement("div");
+                wrap.className = "pdf-page-wrap";
+                wrap.append(canvas, layer);
+                node.append(wrap);
+                layers.current[index - 1] = layer;
+                const content = await page.getTextContent();
+                const items = content.items.filter((item) => "str" in item) as unknown as PdfTextItem[];
+                marks.current[index - 1] = highlightRects(items, content.styles as Record<string, { fontFamily?: string }>, base.transform, base.width, base.height);
+                page.cleanup();
+                paintRef.current();
             }
         })().catch((problem: unknown) => {
             if (alive) setError(problem instanceof Error ? problem.message : "That PDF could not be rendered.");
@@ -75,6 +117,8 @@ export function PdfView({ data, zoom, onZoom, onReset }: { data: Uint8Array; zoo
 
         return () => {
             alive = false;
+            marks.current = [];
+            layers.current = [];
             node.replaceChildren();
             void task?.destroy();
         };
