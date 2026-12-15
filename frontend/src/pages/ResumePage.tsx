@@ -1,5 +1,6 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { type CSSProperties, Fragment, type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import { CodeEditor, type CodeEditorHandle } from "../components/CodeEditor";
 import { type Command, CommandPalette } from "../components/CommandPalette";
 import { Explorer } from "../components/Explorer";
@@ -10,31 +11,9 @@ import { ReviewPanel } from "../components/ReviewPanel";
 import { Settings } from "../components/Settings";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { VimKeymap } from "../components/VimKeymap";
-import {
-    ApiError,
-    compileLatex,
-    createFolder,
-    createResume,
-    currentProvider,
-    deleteResume,
-    extractResume,
-    type Folder,
-    getResume,
-    getResumeReview,
-    keyOnServer,
-    listFolders,
-    listResumes,
-    loadProvider,
-    logout,
-    type Provider,
-    type ResumeReview,
-    type ResumeSummary,
-    retryRewrite,
-    reviewResume,
-    saveProvider,
-    updateResume,
-} from "../lib/api";
+import { ApiError, compileLatex, createFolder, createResume, currentProvider, deleteResume, extractResume, type Folder, keyOnServer, loadProvider, logout, type Provider, type ResumeSummary, retryRewrite, reviewResume, saveProvider, updateResume } from "../lib/api";
 import { isLatex } from "../lib/latex";
+import { foldersQueryOptions, queryKeys, resumeQueryOptions, resumeReviewQueryOptions, resumesQueryOptions, sessionQueryOptions } from "../lib/queries";
 import { replaceLine, type Suggestion } from "../lib/resumeText";
 import { SAMPLE_NAME, SAMPLE_RESUME } from "../lib/sample";
 import { DEFAULT_PALETTE, loadPalette, loadTheme, nextTheme, type PaletteId, paletteById, savePalette, saveTheme, THEME_LABEL, type ThemePref } from "../lib/theme";
@@ -213,14 +192,20 @@ function normalize(widths: Record<Panel, number>, shown: Record<Panel, boolean>)
     return next;
 }
 
-export default function ResumePage({ email, offline, onRetry }: { email: string | null; offline: boolean; onRetry: () => void }) {
-    const [rows, setRows] = useState<ResumeSummary[]>([]);
-    const [folders, setFolders] = useState<Folder[]>([]);
+export default function ResumePage() {
+    const queryClient = useQueryClient();
+    const sessionQuery = useQuery(sessionQueryOptions);
+    const email = sessionQuery.data?.email ?? null;
+    const offline = sessionQuery.data?.offline ?? false;
+    const ready = sessionQuery.isSuccess && !offline;
+    const resumesQuery = useQuery({ ...resumesQueryOptions, enabled: ready });
+    const foldersQuery = useQuery({ ...foldersQueryOptions, enabled: ready });
+    const rows = resumesQuery.data ?? [];
+    const folders = foldersQuery.data ?? [];
     const [tree] = useState(loadTree);
     const [expanded, setExpanded] = useState<Set<string>>(tree);
     const [draft, setDraft] = useState<Draft>(EMPTY);
     const [saved, setSaved] = useState<{ name: string; text: string } | null>(null);
-    const [review, setReview] = useState<ResumeReview | null>(null);
     const [past, setPast] = useState<UndoStep[]>([]);
     const [future, setFuture] = useState<UndoStep[]>([]);
     const [finished, setFinished] = useState<Set<string>>(new Set());
@@ -257,6 +242,49 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
     const defaultedTree = useRef(false);
     const draftRef = useRef<Draft>(EMPTY);
     draftRef.current = draft;
+    const bootstrapped = useRef(false);
+    const previousDraftId = useRef(draft.id);
+    const reviewQuery = useQuery({ ...resumeReviewQueryOptions(draft.id ?? ""), enabled: draft.id !== null });
+    const review = draft.id ? (reviewQuery.data ?? null) : null;
+
+    const saveMutation = useMutation({
+        mutationFn: (input: { id: string | null; name: string; text: string; folderId: string | null }) => (input.id ? updateResume(input.id, { name: input.name, text: input.text, folder_id: input.folderId }) : createResume({ name: input.name, text: input.text, folder_id: input.folderId })),
+        onSuccess: async (written) => {
+            queryClient.setQueryData(queryKeys.resume(written.id), written);
+            queryClient.setQueryData<ResumeSummary[]>(queryKeys.resumes, (list) => {
+                const current = list ?? [];
+                return current.some((row) => row.id === written.id) ? current.map((row) => (row.id === written.id ? written : row)) : [written, ...current];
+            });
+            await queryClient.invalidateQueries({ queryKey: queryKeys.resumeReview(written.id) });
+        },
+    });
+    const deleteMutation = useMutation({
+        mutationFn: deleteResume,
+        onSuccess: (_data, id) => {
+            queryClient.setQueryData<ResumeSummary[]>(queryKeys.resumes, (list) => (list ?? []).filter((row) => row.id !== id));
+            queryClient.removeQueries({ queryKey: queryKeys.resume(id) });
+            queryClient.removeQueries({ queryKey: queryKeys.resumeReview(id) });
+        },
+    });
+    const reviewMutation = useMutation({
+        mutationFn: reviewResume,
+        onSuccess: (result, id) => {
+            queryClient.setQueryData(queryKeys.resumeReview(id), result);
+        },
+    });
+    const rewriteMutation = useMutation({
+        mutationFn: ({ id, source }: { id: string; source: string }) => retryRewrite(id, source),
+        onSuccess: (result, { id }) => {
+            queryClient.setQueryData(queryKeys.resumeReview(id), result);
+        },
+    });
+    const extractMutation = useMutation({ mutationFn: extractResume });
+    const folderMutation = useMutation({
+        mutationFn: createFolder,
+        onSuccess: (created) => {
+            queryClient.setQueryData<Folder[]>(queryKeys.folders, (list) => [...(list ?? []), created]);
+        },
+    });
 
     const dirty = draft.id === null ? Boolean(draft.name.trim() || draft.text.trim()) : saved !== null && (draft.name !== saved.name || draft.text !== saved.text);
     const latex = isLatex(draft.text);
@@ -330,39 +358,39 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
         setFuture([]);
     }, []);
 
-    const loadReview = useCallback(async (id: string | null) => {
-        setReviewError(null);
-        setFinished(new Set());
-        setReview(id ? await getResumeReview(id).catch(() => null) : null);
-    }, []);
-
     const load = useCallback(async () => {
-        if (offline) return;
+        setError(null);
+        const first = resumesQuery.data?.[0];
+        if (!first) {
+            setSaved(null);
+            return;
+        }
         try {
-            const [list, folderList] = await Promise.all([listResumes(), listFolders()]);
-            setError(null);
-            setRows(list);
-            setFolders(folderList);
-            const idle = draftRef.current.id === null && draftRef.current.text === "";
-            if (list.length && idle) {
-                const full = await getResume(list[0].id);
-                setDraft({ id: full.id, name: full.name, text: full.text, folderId: full.folder_id });
-                setSaved({ name: full.name, text: full.text });
-            } else if (!list.length) {
-                setSaved(null);
-            }
+            const full = await queryClient.query({ ...resumeQueryOptions(first.id), staleTime: 0 });
+            setDraft({ id: full.id, name: full.name, text: full.text, folderId: full.folder_id });
+            setSaved({ name: full.name, text: full.text });
         } catch (problem) {
             if (!(problem instanceof ApiError && problem.status === 401)) setError("Could not load your resumes.");
         }
-    }, [offline]);
+    }, [queryClient, resumesQuery.data]);
 
     useEffect(() => {
+        if (bootstrapped.current || !resumesQuery.isSuccess) return;
+        bootstrapped.current = true;
         void load();
-    }, [load]);
+    }, [load, resumesQuery.isSuccess]);
 
     useEffect(() => {
-        void loadReview(draft.id);
-    }, [draft.id, loadReview]);
+        const failures = [resumesQuery.error, foldersQuery.error].filter((problem): problem is Error => problem !== null && !(problem instanceof ApiError && problem.status === 401));
+        if (failures.length > 0) setError("Could not load your resumes.");
+    }, [resumesQuery.error, foldersQuery.error]);
+
+    useEffect(() => {
+        if (previousDraftId.current === draft.id) return;
+        previousDraftId.current = draft.id;
+        setReviewError(null);
+        setFinished(new Set());
+    }, [draft.id]);
 
     function toggleVim() {
         const next = !vim;
@@ -551,7 +579,7 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
         setNotice(null);
         const folderId = draft.id === null ? draft.folderId : null;
         try {
-            const got = await extractResume(file);
+            const got = await extractMutation.mutateAsync(file);
             setDraft({ id: null, name: file.name.replace(/\.pdf$/i, "").slice(0, 80), text: got.text, folderId });
             setSaved(null);
             setPasting(true);
@@ -573,14 +601,14 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
         setBusy(true);
         setError(null);
         try {
-            const written = draft.id ? await updateResume(draft.id, { name, text: draft.text, folder_id: draft.folderId }) : await createResume({ name, text: draft.text, folder_id: draft.folderId });
-            setRows((list) => (draft.id ? list.map((row) => (row.id === written.id ? written : row)) : [written, ...list]));
+            const written = await saveMutation.mutateAsync({ id: draft.id, name, text: draft.text, folderId: draft.folderId });
             setDraft({ id: written.id, name: written.name, text: written.text, folderId: written.folder_id });
             setSaved({ name: written.name, text: written.text });
             setExpanded((current) => addExpanded(current, folderTrail(folders, written.folder_id)));
             setPasting(false);
             setNotice(null);
-            if (draft.id) await loadReview(written.id);
+            setReviewError(null);
+            setFinished(new Set());
         } catch (problem) {
             setError(problem instanceof ApiError ? problem.message : "Could not save this resume.");
         } finally {
@@ -594,7 +622,7 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
         setNotice(null);
         setPasting(false);
         try {
-            const full = await getResume(id);
+            const full = await queryClient.query({ ...resumeQueryOptions(id), staleTime: 0 });
             setDraft({ id: full.id, name: full.name, text: full.text, folderId: full.folder_id });
             setSaved({ name: full.name, text: full.text });
             setExpanded((current) => addExpanded(current, folderTrail(folders, full.folder_id)));
@@ -663,8 +691,7 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
     async function makeFolder(name: string, parentId: string | null): Promise<string | null> {
         setError(null);
         try {
-            const created = await createFolder({ name, parentId });
-            setFolders((list) => [...list, created]);
+            await folderMutation.mutateAsync({ name, parentId });
             if (parentId !== null) setExpanded((current) => addExpanded(current, folderTrail(folders, parentId)));
             return null;
         } catch (problem) {
@@ -690,9 +717,8 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
         setBusy(true);
         setError(null);
         try {
-            await deleteResume(draft.id);
+            await deleteMutation.mutateAsync(draft.id);
             const rest = rows.filter((row) => row.id !== draft.id);
-            setRows(rest);
             setDraft(EMPTY);
             setSaved(null);
             resetHistory();
@@ -712,7 +738,7 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
         setReviewError(null);
         setFinished(new Set());
         try {
-            setReview(await reviewResume(draft.id));
+            await reviewMutation.mutateAsync(draft.id);
         } catch (problem) {
             setReviewError(problem instanceof ApiError ? problem.message : "Could not review this resume.");
         } finally {
@@ -724,7 +750,7 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
         if (!draft.id) return;
         setReviewError(null);
         try {
-            setReview(await retryRewrite(draft.id, source));
+            await rewriteMutation.mutateAsync({ id: draft.id, source });
         } catch (problem) {
             setReviewError(problem instanceof ApiError ? problem.message : "Could not retry that edit.");
         }
@@ -820,6 +846,7 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
 
     const signOut = async () => {
         await logout().catch(() => undefined);
+        queryClient.clear();
         window.location.assign("/");
     };
 
@@ -935,7 +962,7 @@ export default function ResumePage({ email, offline, onRetry }: { email: string 
                         <AlertTriangle size={16} />
                         <span>
                             Cannot reach the server. Nothing saved has been lost.{" "}
-                            <button type="button" className="btn link" onClick={onRetry}>
+                            <button type="button" className="btn link" onClick={() => void sessionQuery.refetch()}>
                                 Retry
                             </button>
                         </span>
