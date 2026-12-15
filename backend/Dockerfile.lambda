@@ -17,7 +17,7 @@ FROM public.ecr.aws/lambda/nodejs:24@sha256:80215a499a6ea4a9d3409cdb04fa4f80b43a
 # releasever=latest reaches fixes published after the base image's snapshot froze, which is where the
 # expression below is stuck.
 RUN microdnf install -y --releasever=latest texlive-latex texlive-geometry texlive-hyperref texlive-lm texlive-ec texlive-enumitem texlive-titlesec texlive-charter texlive-dvips \
-    && microdnf upgrade -y --releasever=latest ghostscript libgs rpm rpm-libs sqlite-libs 'glibc*' \
+    && microdnf upgrade -y --releasever=latest ghostscript libgs rpm rpm-libs sqlite-libs 'glibc*' curl-minimal libcurl-minimal gpgme krb5-libs libyaml \
     && microdnf clean all \
     && rm -rf /usr/share/texlive/texmf-dist/doc /usr/share/texlive/texmf-dist/source
 
