@@ -22,7 +22,14 @@ const textPairs = [
     ["code-comment", "surface"],
     ["warn", "surface"],
     ["danger", "surface"],
+    ["danger", "surface-2"],
+    ["danger", "danger-soft"],
     ["ok", "surface"],
+    ["accent", "bg"],
+    ["accent", "surface"],
+    ["accent", "surface-2"],
+    ["accent", "accent-soft"],
+    ["accent-hover", "surface"],
 ];
 
 function parseBlock(selector) {
@@ -76,7 +83,7 @@ for (const [name, tokens] of blocks) {
     const surface = resolve(tokens["--surface"], [0, 0, 0]);
     const failures = [];
     for (const [foreground, background] of textPairs) {
-        const backdrop = background === "accent-soft" ? resolve(tokens["--accent-soft"], surface) : resolve(tokens[`--${background}`], [0, 0, 0]);
+        const backdrop = background.endsWith("-soft") ? resolve(tokens[`--${background}`], surface) : resolve(tokens[`--${background}`], [0, 0, 0]);
         const value = ratio(resolve(tokens[`--${foreground}`], backdrop), backdrop);
         if (value < 4.5) failures.push(`${foreground}/${background} ${value.toFixed(2)}`);
     }
