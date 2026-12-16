@@ -18,7 +18,6 @@ const FOLD: [RegExp, string][] = [
     [/\u2026/g, "..."],
     [/[\u2022\u25aa\u25e6\u2023\u00b7]/g, " "],
     [/\u00a0/g, " "],
-    [/[^\x20-\x7e\u00a0-\u00ff]/g, ""],
 ];
 
 const texSafe = (line: string) => FOLD.reduce((out, [pattern, to]) => out.replace(pattern, to), line).replace(/[\\&%$#_{}~^]/g, (char) => ESCAPE[char]);
@@ -112,6 +111,6 @@ if (import.meta.env.DEV) {
     const unnamed = toLatex("\u674e\u660e\nSKILLS");
     const ok = ["\\documentclass", "pdfauthor={ALEX MENDER}", "{\\LARGE\\bfseries ALEX MENDER}", "\\section*{SKILLS}", "Go \\& Rust\\_ \\#1 continued here -- done", "\\end{document}"].every((part) => out.includes(part));
     const meta = (document: string) => document.split("\n").find((line) => line.startsWith("\\hypersetup")) ?? "";
-    const guarded = meta(contact).includes("pdfauthor={ALEX MENDER}") && !meta(contact).includes("+63") && !meta(unnamed).includes("pdfauthor") && !unnamed.includes("\\bfseries }");
+    const guarded = meta(contact).includes("pdfauthor={ALEX MENDER}") && !meta(contact).includes("+63") && !meta(unnamed).includes("pdfauthor") && !unnamed.includes("\\bfseries }") && unnamed.includes("\\bfseries \u674e\u660e}");
     if (!ok || !guarded || out.includes("\u2013") || out.includes("\\section*{ALEX MENDER}")) console.error("toLatex: self-check failed");
 }

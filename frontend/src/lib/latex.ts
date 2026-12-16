@@ -11,7 +11,7 @@ interface LatexToken {
     kind: LatexKind;
 }
 
-const TOKEN = /(%.*$)|(\$[^$]*\$)|(\\(?:[a-zA-Z@]+|.))/g;
+const TOKEN = /((?<!\\)%.*$)|((?<!\\)\$[^$]*(?<!\\)\$)|(\\(?:[a-zA-Z@]+|.))/g;
 
 export function tokenize(line: string): LatexToken[] {
     const tokens: LatexToken[] = [];
@@ -24,4 +24,11 @@ export function tokenize(line: string): LatexToken[] {
     }
     if (last < line.length) tokens.push({ text: line.slice(last), kind: "plain" });
     return tokens;
+}
+
+if (import.meta.env.DEV) {
+    const kinds = tokenize("50\\% off $x$ \\$5")
+        .map((token) => token.kind)
+        .join(",");
+    if (kinds !== "plain,command,plain,math,plain,command,plain") console.error("latex: self-check failed");
 }

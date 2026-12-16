@@ -12,6 +12,7 @@ interface VimKeymapProps {
 interface Conflict {
     actionId: VimActionId;
     otherId: VimActionId;
+    reset: boolean;
 }
 
 const GROUPS: { name: string; actions: VimActionDef[] }[] = [];
@@ -82,7 +83,7 @@ export function VimKeymap({ open, keymap, onChange, onReset, onClose }: VimKeyma
                 if (!token || !isValidBinding(token)) return;
                 const otherId = findKeymapConflict(keymap, capturing, token);
                 if (otherId) {
-                    setConflict({ actionId: capturing, otherId });
+                    setConflict({ actionId: capturing, otherId, reset: false });
                     return;
                 }
                 onChange({ ...keymap, [capturing]: token });
@@ -137,7 +138,7 @@ export function VimKeymap({ open, keymap, onChange, onReset, onClose }: VimKeyma
         setCapturing(null);
         const otherId = findKeymapConflict(keymap, actionId, binding);
         if (otherId) {
-            setConflict({ actionId, otherId });
+            setConflict({ actionId, otherId, reset: true });
             return;
         }
         setConflict(null);
@@ -149,6 +150,8 @@ export function VimKeymap({ open, keymap, onChange, onReset, onClose }: VimKeyma
         setConflict(null);
         onReset();
     }
+
+    const atDefaults = VIM_ACTIONS.every((def) => keymap[def.id] === DEFAULT_VIM_KEYMAP[def.id]);
 
     return (
         <div className="keymap-backdrop" ref={backdrop}>
@@ -196,7 +199,9 @@ export function VimKeymap({ open, keymap, onChange, onReset, onClose }: VimKeyma
                                         )}
                                         {conflictHere && (
                                             <p className="keymap-error" role="alert">
-                                                Conflicts with {LABELS.get(conflictHere.otherId) ?? conflictHere.otherId}. Pick another key, or reset to defaults.
+                                                {conflictHere.reset
+                                                    ? `Default is already used by ${LABELS.get(conflictHere.otherId) ?? conflictHere.otherId}. Change that binding first, or use Reset all.`
+                                                    : `Conflicts with ${LABELS.get(conflictHere.otherId) ?? conflictHere.otherId}. Pick another key, or reset to defaults.`}
                                             </p>
                                         )}
                                     </div>
@@ -209,7 +214,7 @@ export function VimKeymap({ open, keymap, onChange, onReset, onClose }: VimKeyma
                     <span className="keymap-foot-hint">
                         <kbd translate="no">Esc</kbd> Close
                     </span>
-                    <button type="button" className="keymap-action reset" onClick={resetAll}>
+                    <button type="button" className="keymap-action reset" onClick={resetAll} disabled={atDefaults}>
                         Reset all
                     </button>
                 </footer>

@@ -243,3 +243,14 @@
         padding: 0 5px;
     }
 }
+
+@media (pointer: coarse) {
+    .keymap-action {
+        min-width: 38px;
+        min-height: 38px;
+    }
+
+    .keymap-chip {
+        min-height: 38px;
+    }
+}

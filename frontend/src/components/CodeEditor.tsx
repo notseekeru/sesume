@@ -1,4 +1,4 @@
-import { type CSSProperties, type KeyboardEvent, type MouseEvent, type Ref, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent, type MouseEvent, type Ref, type TouchEvent, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { tokenize } from "../lib/latex";
 import { callByLine, type LineCall, lineOf, replaceLine, type Suggestion } from "../lib/resumeText";
 import { normalCursorFromInsert, pageLineCount, pageRows, type VimMode, type VimPageKey, type VimResult, type VimSession, vimKey, vimPage, vimSession, visualDomRange } from "../lib/vim";
@@ -73,11 +73,12 @@ export function CodeEditor({ value, latex, marks, suggestions, ghost, focus, pla
     const area = useRef<HTMLTextAreaElement>(null);
     const gutter = useRef<HTMLDivElement>(null);
     const scroller = useRef<HTMLDivElement>(null);
-    const ghostCard = useRef<HTMLDivElement>(null);
-    const placeGhostRef = useRef<() => void>(() => {});
+    const ghostCard = useRef<HTMLElement>(null);
     const boxes = useRef<LineBox[]>([]);
     const styled = useRef(latex);
     const [metrics, setMetrics] = useState<LineBox[]>([]);
+    const [ghostSpace, setGhostSpace] = useState(0);
+    const callNotesId = useId();
     const seen = useRef(0);
     const pending = useRef<PendingSelection | null>(null);
     const pendingTimer = useRef(0);
@@ -85,6 +86,13 @@ export function CodeEditor({ value, latex, marks, suggestions, ghost, focus, pla
     const rows = useMemo(() => value.split("\n"), [value]);
     useImperativeHandle(ref, () => ({ toNormal }));
     const calls = useMemo(() => callByLine(value, marks), [value, marks]);
+    const callNotes = useMemo(() => {
+        if (!calls.size) return "";
+        return [...calls.entries()]
+            .sort((a, b) => a[0] - b[0])
+            .map(([line, call]) => `line ${line + 1} ${call}`)
+            .join(", ");
+    }, [calls]);
     const byLine = useMemo(() => {
         const map = new Map<number, Suggestion>();
         for (const item of suggestions) {
@@ -103,25 +111,8 @@ export function CodeEditor({ value, latex, marks, suggestions, ghost, focus, pla
     const offeredLine = ghost ? ghostLine : over === null ? null : hinted ? over : null;
     const shown = dismissed !== null && dismissed === offeredLine ? null : offered;
     const shownLine = shown === null ? null : offeredLine;
-
-    function placeGhost() {
-        const card = ghostCard.current;
-        const node = area.current;
-        if (!card || !node || shownLine === null) return;
-        const box = boxes.current[shownLine] ?? metrics[shownLine];
-        const top = box ? box.top : PAD_TOP + shownLine * LINE_HEIGHT;
-        const height = box ? box.height : LINE_HEIGHT;
-        const viewTop = node.scrollTop;
-        const viewBottom = viewTop + node.clientHeight;
-        const cardHeight = card.offsetHeight;
-        const gap = 8;
-        let at = top + height;
-        if (at + cardHeight > viewBottom - gap) at = top - cardHeight;
-        if (cardHeight + gap * 2 > node.clientHeight) at = viewTop;
-        else at = Math.max(viewTop + gap, Math.min(at, viewBottom - cardHeight - gap));
-        card.style.top = `${at - viewTop}px`;
-    }
-    placeGhostRef.current = placeGhost;
+    const nextText = shown && lineOf(value, shown.source) !== null ? replaceLine(value, shown.source, shown.rewrite) : null;
+    const reserved = shown && shownLine !== null ? ghostSpace : 0;
 
     const sync = useCallback((node: HTMLTextAreaElement) => {
         if (layer.current) {
@@ -129,7 +120,6 @@ export function CodeEditor({ value, latex, marks, suggestions, ghost, focus, pla
             layer.current.scrollLeft = 0;
         }
         if (gutter.current) gutter.current.style.transform = `translateY(${-node.scrollTop}px)`;
-        placeGhostRef.current();
     }, []);
 
     const measure = useCallback(() => {
@@ -180,7 +170,6 @@ export function CodeEditor({ value, latex, marks, suggestions, ghost, focus, pla
         const observer = new ResizeObserver(() => {
             hoverTop.current = null;
             measureRef.current();
-            placeGhostRef.current();
         });
         observer.observe(target);
         if (input) observer.observe(input);
@@ -192,7 +181,6 @@ export function CodeEditor({ value, latex, marks, suggestions, ghost, focus, pla
         const handle = () => {
             setContained(false);
             measureRef.current();
-            placeGhostRef.current();
         };
         void document.fonts.ready.then(handle);
         document.fonts.addEventListener("loadingdone", handle);
@@ -231,7 +219,9 @@ export function CodeEditor({ value, latex, marks, suggestions, ghost, focus, pla
     }, [ghostLine, metrics, sync]);
 
     useLayoutEffect(() => {
-        placeGhostRef.current();
+        const card = ghostCard.current;
+        const next = card ? card.offsetHeight + 24 : 0;
+        setGhostSpace((current) => (current === next ? current : next));
     });
 
     useLayoutEffect(() => {
@@ -279,12 +269,34 @@ export function CodeEditor({ value, latex, marks, suggestions, ghost, focus, pla
         return list.length - 1;
     }
 
+    function pickLine(line: number) {
+        setOver((current) => (current === line ? current : line));
+        setDismissed((current) => (current === line ? current : null));
+    }
+
+    function lineFromCaret(node: HTMLTextAreaElement): number {
+        return node.value.slice(0, node.selectionStart).split("\n").length - 1;
+    }
+
+    function activeFromCaret(node: HTMLTextAreaElement) {
+        pickLine(lineFromCaret(node));
+    }
+
     function hoverStart(event: MouseEvent<HTMLTextAreaElement>) {
         const node = event.currentTarget;
         if (hoverTop.current === null) hoverTop.current = node.getBoundingClientRect().top;
         const line = lineAt(node, event.clientY, hoverTop.current);
-        setOver((current) => (current === line ? current : line));
-        setDismissed((current) => (current === line ? current : null));
+        if (!byLine.has(line)) return;
+        pickLine(line);
+    }
+
+    function touchStart(event: TouchEvent<HTMLTextAreaElement>) {
+        const node = event.currentTarget;
+        const touch = event.touches[0];
+        if (!touch) return;
+        const line = lineAt(node, touch.clientY, node.getBoundingClientRect().top);
+        if (!byLine.has(line)) return;
+        pickLine(line);
     }
 
     function hoverEnd(event: MouseEvent<HTMLElement>) {
@@ -295,14 +307,20 @@ export function CodeEditor({ value, latex, marks, suggestions, ghost, focus, pla
         setDismissed(null);
     }
 
+    function dismissCard() {
+        const node = area.current;
+        if (!node) return;
+        setOver(null);
+        setDismissed(lineFromCaret(node));
+        node.focus();
+    }
+
     function acceptSuggestion() {
-        if (!shown) return;
-        const next = replaceLine(value, shown.source, shown.rewrite);
-        if (next === null) return;
+        if (nextText === null) return;
         hoverTop.current = null;
         setOver(null);
         setDismissed(null);
-        onChange(next);
+        onChange(nextText);
         area.current?.focus();
     }
 
@@ -463,8 +481,10 @@ export function CodeEditor({ value, latex, marks, suggestions, ghost, focus, pla
                         const call = calls.get(index);
                         const touched = shownLine === index;
                         const box = metrics[index];
+                        const lineStyle: CSSProperties = contained ? { contentVisibility: "auto", containIntrinsicSize: `auto ${box ? box.height : LINE_HEIGHT}px` } : {};
+                        if (reserved) lineStyle.bottom = reserved;
                         return (
-                            <span key={index} className={`line${call ? ` ${call}` : ""}${touched ? " touched" : ""}`} style={contained ? { contentVisibility: "auto", containIntrinsicSize: `auto ${box ? box.height : LINE_HEIGHT}px` } : undefined}>
+                            <span key={index} className={`line${call ? ` ${call}` : ""}${touched ? " touched" : ""}`} style={contained || reserved ? lineStyle : undefined}>
                                 {latex
                                     ? tokenize(row).map((token, at) => (
                                           <span key={`${at}:${token.text}`} className={`tok-${token.kind}`}>
@@ -483,6 +503,13 @@ export function CodeEditor({ value, latex, marks, suggestions, ghost, focus, pla
                     value={value}
                     onChange={(event) => onChange(event.target.value)}
                     onKeyDown={onKeyDown}
+                    onKeyUp={(event) => {
+                        if (event.key !== "Escape") activeFromCaret(event.currentTarget);
+                    }}
+                    onFocus={(event) => activeFromCaret(event.currentTarget)}
+                    onSelect={(event) => activeFromCaret(event.currentTarget)}
+                    onClick={(event) => activeFromCaret(event.currentTarget)}
+                    onTouchStart={touchStart}
                     onScroll={(event) => sync(event.currentTarget)}
                     onMouseMove={hoverStart}
                     onMouseLeave={hoverEnd}
@@ -492,19 +519,39 @@ export function CodeEditor({ value, latex, marks, suggestions, ghost, focus, pla
                     readOnly={vim && session.mode !== "insert"}
                     placeholder={placeholder}
                     aria-label="Resume source"
+                    aria-describedby={callNotes ? callNotesId : undefined}
+                    style={reserved ? { bottom: reserved, height: "auto" } : undefined}
                 />
                 {shown && shownLine !== null && (
-                    <div ref={ghostCard} className="ghost">
+                    <section
+                        ref={ghostCard}
+                        className="ghost"
+                        aria-label="Suggested rewrite"
+                        style={{ top: "auto", bottom: 12, pointerEvents: "auto" }}
+                        onMouseLeave={hoverEnd}
+                        onKeyDown={(event) => {
+                            if (event.key !== "Escape") return;
+                            event.preventDefault();
+                            event.stopPropagation();
+                            dismissCard();
+                        }}
+                    >
                         <p className="ghost-title">Suggested rewrite</p>
                         <p>{shown.rewrite}</p>
-                        <button type="button" className="btn" style={{ pointerEvents: "auto" }} aria-label="Accept suggested rewrite" onClick={acceptSuggestion} onMouseLeave={hoverEnd}>
+                        {nextText === null && <p>This line changed, so the rewrite cannot apply. Re-review for a fresh suggestion.</p>}
+                        <button type="button" className="btn" aria-label="Accept suggested rewrite" onClick={acceptSuggestion} disabled={nextText === null}>
                             Accept
                         </button>
-                    </div>
+                    </section>
                 )}
                 <p className="sr-only" role="status">
-                    {shown && shownLine !== null ? `Suggested rewrite: ${shown.rewrite}` : ""}
+                    {shown && shownLine !== null ? `Suggested rewrite: ${shown.rewrite}${nextText === null ? " (cannot apply to this line)" : ""}` : ""}
                 </p>
+                {callNotes && (
+                    <p id={callNotesId} className="sr-only">
+                        Line calls: {callNotes}.
+                    </p>
+                )}
             </div>
         </div>
     );

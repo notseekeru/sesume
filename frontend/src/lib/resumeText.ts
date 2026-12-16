@@ -7,7 +7,7 @@ const flatten = (value: string) => value.replace(/\s+/g, " ").trim().toLowerCase
 
 const MIN_NAMED = 12;
 
-function locate(flat: string[], quote: string): Span | null {
+function locate(flat: string[], quote: string, fuzzy = true): Span | null {
     const target = flatten(quote);
     if (!target) return null;
     const starts: number[] = [];
@@ -25,7 +25,7 @@ function locate(flat: string[], quote: string): Span | null {
         };
         return { from: lineAt(at), to: lineAt(at + target.length - 1) };
     }
-    if (target.length < MIN_NAMED) return null;
+    if (!fuzzy || target.length < MIN_NAMED) return null;
     const at2 = flat.findIndex((line) => line.length >= MIN_NAMED && (line.includes(target) || target.includes(line)));
     return at2 >= 0 ? { from: at2, to: at2 } : null;
 }
@@ -59,7 +59,7 @@ export function callByLine(text: string, quotes: QuotedLine[]): Map<number, Line
 
 export function replaceLine(text: string, source: string, rewrite: string): string | null {
     const lines = text.split("\n");
-    const span = locate(lines.map(flatten), source);
+    const span = locate(lines.map(flatten), source, false);
     if (!span) return null;
     lines.splice(span.from, span.to - span.from + 1, rewrite);
     return lines.join("\n");
@@ -69,5 +69,6 @@ if (import.meta.env.DEV) {
     const resume = "ALEX\n• Built the thing\n• Cut p95 20%";
     const replaced = replaceLine(resume, "BUILT  THE THING", "Built the thing that shipped");
     const line = lineOf(resume, "Cut p95 20%");
-    if (replaced !== "ALEX\nBuilt the thing that shipped\n• Cut p95 20%" || line !== 2) console.error("resumeText: self-check failed");
+    const fuzzyOnly = replaceLine("ALEX\nLicensed RN in 14 states", "Licensed RN in 14 states, CPR certified", "Licensed RN, CPR certified");
+    if (replaced !== "ALEX\nBuilt the thing that shipped\n• Cut p95 20%" || line !== 2 || fuzzyOnly !== null) console.error("resumeText: self-check failed");
 }
