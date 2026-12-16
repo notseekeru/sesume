@@ -1,7 +1,7 @@
-import { useEffect, useId, useLayoutEffect, useRef } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { PALETTES, type PaletteId, paletteById, THEME_LABEL, type ThemePref } from "../lib/theme";
-import { Check, LogOut, Monitor, Moon, RotateCw, Sun, User, X } from "./Icons";
+import { Check, Keyboard, LogOut, Monitor, Moon, RotateCw, Sun, User, X } from "./Icons";
 import "../settings.css";
 
 const MODES: ThemePref[] = ["system", "light", "dark"];
@@ -30,9 +30,11 @@ export function Settings({ open, covered, onClose, pref, palette, onModeChange, 
     const panel = useRef<HTMLDivElement>(null);
     const backdrop = useRef<HTMLDivElement>(null);
     const baseId = useId();
+    const [resetDone, setResetDone] = useState(false);
 
     useLayoutEffect(() => {
         if (!open) return;
+        setResetDone(false);
         const prior = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         panel.current?.focus({ preventScroll: true });
         return () => {
@@ -185,6 +187,7 @@ export function Settings({ open, covered, onClose, pref, palette, onModeChange, 
                                 <span className="settings-row-label">Keymap</span>
                             </div>
                             <button type="button" className="btn outline" onClick={onEditKeymap}>
+                                <Keyboard size={14} />
                                 Edit Vim keymap
                             </button>
                         </div>
@@ -204,8 +207,20 @@ export function Settings({ open, covered, onClose, pref, palette, onModeChange, 
                         <div className="settings-row">
                             <div className="settings-row-copy">
                                 <span className="settings-row-label">Pane layout</span>
+                                {resetDone && (
+                                    <span className="settings-row-hint" role="status">
+                                        Pane layout reset.
+                                    </span>
+                                )}
                             </div>
-                            <button type="button" className="btn outline" onClick={onResetLayout}>
+                            <button
+                                type="button"
+                                className="btn outline"
+                                onClick={() => {
+                                    onResetLayout();
+                                    setResetDone(true);
+                                }}
+                            >
                                 <RotateCw size={14} />
                                 Reset pane layout
                             </button>

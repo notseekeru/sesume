@@ -68,8 +68,6 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
         };
     }, [open, onClose]);
 
-    if (!open) return null;
-
     const filtered = commands.filter((command) => matches(command, termsOf(query)));
     const computed = active >= 0 && filtered[active] && !filtered[active].disabled ? active : filtered.findIndex((command) => !command.disabled);
     const groups: { name: string; items: { command: Command; index: number }[] }[] = [];
@@ -81,6 +79,14 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
         }
         group.items.push({ command, index });
     });
+    const activeId = computed >= 0 ? `palette-item-${filtered[computed].id}` : undefined;
+
+    useEffect(() => {
+        if (!open || !activeId) return;
+        document.getElementById(activeId)?.scrollIntoView({ block: "nearest" });
+    }, [activeId, open]);
+
+    if (!open) return null;
 
     const execute = (command: Command) => {
         if (command.disabled) return;
@@ -108,7 +114,6 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
     };
 
     const listId = "palette-list";
-    const activeId = computed >= 0 ? `palette-item-${filtered[computed].id}` : undefined;
 
     const key = (event: KeyboardEvent<HTMLDivElement>) => {
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -154,7 +159,7 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
                         aria-label="Search commands"
                         autoComplete="off"
                         role="combobox"
-                        aria-expanded="true"
+                        aria-expanded={groups.length > 0}
                         aria-autocomplete="list"
                         aria-controls={groups.length === 0 ? undefined : listId}
                         aria-activedescendant={activeId}

@@ -1,7 +1,7 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { FOLDER_NAME_MAX, type Folder, type ResumeSummary } from "../lib/api";
 import { FileTree } from "./FileTree";
-import { Check, FilePlus, Folder as FolderIcon, FolderPlus, Minus, X } from "./Icons";
+import { Check, CollapseAll, FilePlus, Folder as FolderIcon, FolderPlus, X } from "./Icons";
 
 interface ExplorerProps {
     folders: Folder[];
@@ -25,6 +25,8 @@ export function Explorer({ folders, rows, activeId, dirty, expanded, onCreateFol
     const [folderError, setFolderError] = useState<string | null>(null);
     const [submitting, setSubmitting] = useState(false);
     const inputRef = useRef<HTMLInputElement>(null);
+    const draftVersion = useRef(0);
+    const errorId = useId();
 
     useEffect(() => {
         if (!draftOpen) return;
@@ -33,15 +35,19 @@ export function Explorer({ folders, rows, activeId, dirty, expanded, onCreateFol
     }, [draftOpen]);
 
     function openDraft() {
+        draftVersion.current += 1;
         setDraftOpen(true);
         setFolderName("");
         setFolderError(null);
+        setSubmitting(false);
     }
 
     function closeDraft() {
+        draftVersion.current += 1;
         setDraftOpen(false);
         setFolderName("");
         setFolderError(null);
+        setSubmitting(false);
     }
 
     function validateName(name: string): string | null {
@@ -62,8 +68,10 @@ export function Explorer({ folders, rows, activeId, dirty, expanded, onCreateFol
             setFolderError(problem);
             return;
         }
+        const version = draftVersion.current;
         setSubmitting(true);
         const failure = await onCreateFolder(name, null);
+        if (version !== draftVersion.current) return;
         setSubmitting(false);
         if (failure === null) closeDraft();
         else setFolderError(failure);
@@ -86,7 +94,7 @@ export function Explorer({ folders, rows, activeId, dirty, expanded, onCreateFol
                         <FolderPlus size={15} />
                     </button>
                     <button type="button" className="btn icon quiet explorer-action" aria-label="Collapse all folders" title="Collapse all" onClick={onCollapseAll}>
-                        <Minus size={15} />
+                        <CollapseAll size={15} />
                     </button>
                 </div>
                 <button type="button" className="btn icon quiet explorer-action explorer-close" aria-label="Close explorer" title="Close explorer" onClick={onClose}>
@@ -107,6 +115,7 @@ export function Explorer({ folders, rows, activeId, dirty, expanded, onCreateFol
                                 aria-label="Folder name"
                                 autoComplete="off"
                                 aria-invalid={folderError ? true : undefined}
+                                aria-describedby={folderError ? errorId : undefined}
                                 onChange={(event) => {
                                     setFolderName(event.target.value);
                                     if (folderError) setFolderError(null);
@@ -126,7 +135,7 @@ export function Explorer({ folders, rows, activeId, dirty, expanded, onCreateFol
                                 }}
                             />
                             {folderError && (
-                                <span className="explorer-error" role="alert">
+                                <span className="explorer-error" id={errorId} role="alert">
                                     {folderError}
                                 </span>
                             )}

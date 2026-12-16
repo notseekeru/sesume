@@ -6,13 +6,13 @@
     align-items: center;
     justify-content: center;
     padding: 12px;
-    background: rgba(3, 7, 5, 0.55);
-    backdrop-filter: blur(6px);
+    background: var(--scrim);
+    backdrop-filter: blur(var(--scrim-blur));
 }
 
 .settings-dialog {
     width: min(500px, 100%);
-    max-height: 85vh;
+    max-height: 85dvh;
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -161,27 +161,12 @@
 
 .settings-palettes {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 6px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
     min-width: 0;
     margin: 0;
     padding: 0;
     border: 0;
-}
-
-.settings-palettes .theme-card {
-    min-height: 44px;
-    gap: 5px;
-    padding: 6px 7px;
-    border-radius: 8px;
-}
-
-.settings-palettes .theme-swatches {
-    height: 10px;
-}
-
-.settings-palettes .theme-card-label {
-    font-size: 11.5px;
 }
 
 .settings-row {
@@ -297,10 +282,6 @@
 }
 
 @media (max-width: 420px) {
-    .settings-palettes {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
     .settings-head {
         padding-left: 14px;
     }
@@ -312,13 +293,23 @@
 
 @media (pointer: coarse) {
     .settings-close {
-        width: 36px;
-        height: 36px;
+        width: 40px;
+        height: 40px;
+    }
+
+    .settings-dialog .btn {
+        min-height: 40px;
     }
 
     .settings-switch {
         width: 44px;
         height: 26px;
+    }
+
+    .settings-switch::before {
+        content: "";
+        position: absolute;
+        inset: -7px;
     }
 
     .settings-switch::after {

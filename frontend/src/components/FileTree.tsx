@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { FOLDER_NAME_MAX, type Folder, type ResumeSummary } from "../lib/api";
 import { ChevronRight, FilePlus, FileText, Folder as FolderIcon, FolderPlus, Plus } from "./Icons";
 
@@ -31,6 +31,8 @@ export function FileTree({ folders, rows, activeId, dirty, expanded, onToggle, o
     const [folderError, setFolderError] = useState<string | null>(null);
     const [submitting, setSubmitting] = useState(false);
     const inputRef = useRef<HTMLInputElement>(null);
+    const folderVersion = useRef(0);
+    const errorId = useId();
 
     const tree = useMemo(() => {
         const ids = new Set(folders.map((folder) => folder.id));
@@ -51,16 +53,20 @@ export function FileTree({ folders, rows, activeId, dirty, expanded, onToggle, o
     }, [folderDraft]);
 
     function closeFolderInput() {
+        folderVersion.current += 1;
         setFolderDraft(null);
         setFolderName("");
         setFolderError(null);
+        setSubmitting(false);
     }
 
     function openFolderInput(parentId: string | null) {
         if (parentId !== null && !expanded.has(parentId)) onToggle(parentId);
+        folderVersion.current += 1;
         setFolderDraft({ parentId });
         setFolderName("");
         setFolderError(null);
+        setSubmitting(false);
     }
 
     function validateName(name: string, parentId: string | null): string | null {
@@ -79,8 +85,10 @@ export function FileTree({ folders, rows, activeId, dirty, expanded, onToggle, o
             setFolderError(problem);
             return;
         }
+        const version = folderVersion.current;
         setSubmitting(true);
         const failure = await onCreateFolder(name, folderDraft.parentId);
+        if (version !== folderVersion.current) return;
         setSubmitting(false);
         if (failure === null) closeFolderInput();
         else setFolderError(failure);
@@ -105,6 +113,7 @@ export function FileTree({ folders, rows, activeId, dirty, expanded, onToggle, o
                         aria-label="Folder name"
                         autoComplete="off"
                         aria-invalid={folderError ? true : undefined}
+                        aria-describedby={folderError ? errorId : undefined}
                         onChange={(event) => {
                             setFolderName(event.target.value);
                             if (folderError) setFolderError(null);
@@ -124,7 +133,7 @@ export function FileTree({ folders, rows, activeId, dirty, expanded, onToggle, o
                         }}
                     />
                     {folderError && (
-                        <span className="tree-input-error" role="alert">
+                        <span className="tree-input-error" id={errorId} role="alert">
                             {folderError}
                         </span>
                     )}

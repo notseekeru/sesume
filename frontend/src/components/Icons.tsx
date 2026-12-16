@@ -87,8 +87,10 @@ export function Monitor(props: IconProps) {
 export function Sparkles(props: IconProps) {
     return (
         <Icon {...props}>
-            <path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z" />
-            <path d="m19 15 .8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z" />
+            <g transform="translate(-1.5 0)">
+                <path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z" />
+                <path d="m19 15 .8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z" />
+            </g>
         </Icon>
     );
 }
@@ -280,6 +282,15 @@ export function ChevronRight(props: IconProps) {
     return (
         <Icon {...props}>
             <path d="m9 6 6 6-6 6" />
+        </Icon>
+    );
+}
+
+export function CollapseAll(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <path d="m6 5 6 6 6-6" />
+            <path d="m6 19 6-6 6 6" />
         </Icon>
     );
 }
