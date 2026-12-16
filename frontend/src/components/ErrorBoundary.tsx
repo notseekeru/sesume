@@ -32,6 +32,9 @@ export function CrashScreen(_: { error: unknown }) {
             <button type="button" className="btn primary" onClick={() => window.location.reload()}>
                 Reload
             </button>
+            <a className="btn" href="/">
+                Back to the editor
+            </a>
         </main>
     );
 }

@@ -26,22 +26,28 @@ export interface Account {
 export const me = () => request<Account>("/auth/me");
 export const logout = () => request<void>("/auth/logout", { method: "POST" });
 
+const ADOPT_FAILED_KEY = "sesume.adoptFailed";
+
 // AI HERE: resumes move to the account, the reviews written for them do not: the server only stores a
 // review it generated itself. Ceiling: a guest's review is dropped at the first sign-in. Upgrade path: an
 // endpoint that accepts a client-held review once it can be tied to the text it graded.
 async function adoptLocal(): Promise<void> {
     const mapped = new Map<string, string>();
+    let failed = 0;
     for (const folder of localFolderOrder(localFoldersRead())) {
         try {
             const created = await request<Folder>("/folders", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: folder.name, parentId: folder.parent_id === null ? null : (mapped.get(folder.parent_id) ?? null) }) });
             mapped.set(folder.id, created.id);
-        } catch {}
+        } catch {
+            failed += 1;
+        }
     }
     for (const row of localRead()) {
         const folderId = row.folder_id === null ? null : (mapped.get(row.folder_id) ?? null);
         try {
             await request<Resume>("/resumes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: row.name, text: row.text, folder_id: folderId }) });
         } catch {
+            failed += 1;
             continue;
         }
         localWrite(localRead().filter((item) => item.id !== row.id));
@@ -49,6 +55,24 @@ async function adoptLocal(): Promise<void> {
     const folders = localFoldersRead();
     const needed = new Set(localRead().map((row) => row.folder_id));
     localFoldersWrite(folders.filter((folder) => !mapped.has(folder.id) || needed.has(folder.id) || folders.some((child) => child.parent_id === folder.id)));
+    if (failed > 0) {
+        try {
+            sessionStorage.setItem(ADOPT_FAILED_KEY, String(failed));
+        } catch {}
+    }
+}
+
+export function takeAdoptNotice(): string | null {
+    try {
+        const raw = sessionStorage.getItem(ADOPT_FAILED_KEY);
+        if (!raw) return null;
+        sessionStorage.removeItem(ADOPT_FAILED_KEY);
+        const count = Number(raw);
+        if (!Number.isInteger(count) || count < 1) return null;
+        return `Signed in. ${count} local ${count === 1 ? "item" : "items"} could not be moved to your account and stay on this device.`;
+    } catch {
+        return null;
+    }
 }
 
 export async function login(email: string, password: string): Promise<Account> {
@@ -92,25 +116,17 @@ export async function loadProvider(): Promise<void> {
     provider = { baseUrl: "", model: "", key: "" };
     kept = false;
     if (!(await signedIn())) return;
-    try {
-        const got = await request<StoredProvider>("/provider");
-        provider = { baseUrl: got.baseUrl, model: got.model, key: "" };
-        kept = got.hasKey;
-    } catch {
-        return;
-    }
+    const got = await request<StoredProvider>("/provider");
+    provider = { baseUrl: got.baseUrl, model: got.model, key: "" };
+    kept = got.hasKey;
 }
 
 export async function saveProvider(next: Provider): Promise<void> {
     provider = { baseUrl: cut(next.baseUrl, PROVIDER_MAX.baseUrl), model: cut(next.model, PROVIDER_MAX.model), key: cut(next.key, PROVIDER_MAX.key) };
     if (!(await signedIn())) return;
-    try {
-        const got = await request<StoredProvider>("/provider", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(provider) });
-        provider = { baseUrl: got.baseUrl, model: got.model, key: "" };
-        kept = got.hasKey;
-    } catch {
-        return;
-    }
+    const got = await request<StoredProvider>("/provider", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(provider) });
+    provider = { baseUrl: got.baseUrl, model: got.model, key: "" };
+    kept = got.hasKey;
 }
 
 function llmHeaders(): Record<string, string> {

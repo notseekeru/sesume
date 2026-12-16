@@ -4,7 +4,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { CrashScreen } from "./components/ErrorBoundary";
 import { applyFavicon } from "./lib/favicon";
-import { applyTheme, loadPalette, loadTheme } from "./lib/theme";
+import { applyTheme, loadPalette, loadTheme, watchSystem } from "./lib/theme";
 import "@fontsource-variable/instrument-sans";
 import "@fontsource-variable/jetbrains-mono";
 import "./index.css";
@@ -40,7 +40,9 @@ declare module "@tanstack/react-router" {
 }
 
 const theme = loadTheme();
-applyTheme(theme, loadPalette(theme));
+const palette = loadPalette(theme);
+applyTheme(theme, palette);
+watchSystem(theme, palette);
 applyFavicon();
 
 const root = document.getElementById("root");

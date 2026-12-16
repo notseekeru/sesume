@@ -11,7 +11,7 @@ import { ReviewPanel } from "../components/ReviewPanel";
 import { Settings } from "../components/Settings";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { VimKeymap } from "../components/VimKeymap";
-import { ApiError, compileLatex, createFolder, createResume, currentProvider, deleteResume, extractResume, type Folder, keyOnServer, loadProvider, logout, type Provider, type ResumeSummary, retryRewrite, reviewResume, saveProvider, updateResume } from "../lib/api";
+import { ApiError, compileLatex, createFolder, createResume, currentProvider, deleteResume, extractResume, type Folder, keyOnServer, loadProvider, logout, type Provider, type ResumeSummary, retryRewrite, reviewResume, saveProvider, takeAdoptNotice, updateResume } from "../lib/api";
 import { HIGHLIGHT_HINT } from "../lib/highlight";
 import { isLatex } from "../lib/latex";
 import { foldersQueryOptions, queryKeys, resumeQueryOptions, resumeReviewQueryOptions, resumesQueryOptions, sessionQueryOptions } from "../lib/queries";
@@ -55,6 +55,7 @@ const ZOOM_FIT = 100;
 const ZOOM_MIN = 25;
 const ZOOM_MAX = 300;
 const ZOOM_STEP = 25;
+const LOAD_ERROR = "Could not load your resumes.";
 
 function clampZoom(percent: number): number {
     return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, percent));
@@ -210,6 +211,7 @@ export default function ResumePage() {
     const ready = sessionQuery.isSuccess && !offline;
     const resumesQuery = useQuery({ ...resumesQueryOptions, enabled: ready });
     const foldersQuery = useQuery({ ...foldersQueryOptions, enabled: ready });
+    const loading = sessionQuery.isPending || (ready && (resumesQuery.isPending || foldersQuery.isPending));
     const rows = resumesQuery.data ?? [];
     const folders = foldersQuery.data ?? [];
     const [tree] = useState(loadTree);
@@ -221,6 +223,7 @@ export default function ResumePage() {
     const [finished, setFinished] = useState<Set<string>>(new Set());
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [expired, setExpired] = useState(false);
     const [notice, setNotice] = useState<string | null>(null);
     const [reviewing, setReviewing] = useState(false);
     const [reviewError, setReviewError] = useState<string | null>(null);
@@ -231,6 +234,7 @@ export default function ResumePage() {
     const [provider, setProvider] = useState<Provider>({ baseUrl: "", model: "", key: "" });
     const [storedKey, setStoredKey] = useState(false);
     const providerTimer = useRef(0);
+    const pendingProvider = useRef<Provider | null>(null);
     const [layout, setLayout] = useState<Layout>(loadLayout);
     // AI HERE: compact mode reuses the pane toggles as tabs and keeps the choice in memory, not storage. Upgrade path: persist the mobile pane.
     const [tab, setTab] = useState<Panel>(() => PANELS.find((panel) => layout.shown[panel]) ?? "editor");
@@ -254,6 +258,7 @@ export default function ResumePage() {
     draftRef.current = draft;
     const bootstrapped = useRef(false);
     const previousDraftId = useRef(draft.id);
+    const wasEmpty = useRef(true);
     const reviewQuery = useQuery({ ...resumeReviewQueryOptions(draft.id ?? ""), enabled: draft.id !== null });
     const review = draft.id ? (reviewQuery.data ?? null) : null;
 
@@ -316,9 +321,21 @@ export default function ResumePage() {
     const status = busy ? { kind: "busy", label: "Working" } : dirty ? { kind: "dirty", label: "Unsaved changes" } : draft.id === null ? { kind: "draft", label: "Draft" } : { kind: "saved", label: "Saved" };
 
     useEffect(() => {
+        if (draft.text.trim() !== "") setPasting(false);
+    }, [draft.text]);
+
+    useEffect(() => {
+        if (wasEmpty.current && !empty) {
+            window.requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('textarea[name="resume-source"]')?.focus());
+        }
+        wasEmpty.current = empty;
+    }, [empty]);
+
+    useEffect(() => {
         if (!dirty) return;
         function warn(event: BeforeUnloadEvent) {
             event.preventDefault();
+            event.returnValue = "";
         }
         window.addEventListener("beforeunload", warn);
         return () => window.removeEventListener("beforeunload", warn);
@@ -377,32 +394,64 @@ export default function ResumePage() {
         setFuture([]);
     }, []);
 
-    const load = useCallback(async () => {
-        setError(null);
-        const first = resumesQuery.data?.[0];
-        if (!first) {
-            setSaved(null);
-            return;
-        }
-        try {
-            const full = await queryClient.query({ ...resumeQueryOptions(first.id), staleTime: 0 });
-            setDraft({ id: full.id, name: full.name, text: full.text, folderId: full.folder_id });
-            setSaved({ name: full.name, text: full.text });
-        } catch (problem) {
-            if (!(problem instanceof ApiError && problem.status === 401)) setError("Could not load your resumes.");
-        }
-    }, [queryClient, resumesQuery.data]);
+    const expire = useCallback(() => {
+        setExpired(true);
+        void queryClient.invalidateQueries({ queryKey: queryKeys.session });
+    }, [queryClient]);
+
+    const load = useCallback(
+        async (list: ResumeSummary[] | undefined) => {
+            setError(null);
+            const first = list?.[0];
+            if (!first) {
+                setSaved(null);
+                return;
+            }
+            try {
+                const full = await queryClient.query({ ...resumeQueryOptions(first.id), staleTime: 0 });
+                setDraft({ id: full.id, name: full.name, text: full.text, folderId: full.folder_id });
+                setSaved({ name: full.name, text: full.text });
+            } catch (problem) {
+                if (problem instanceof ApiError && problem.status === 401) expire();
+                else setError(LOAD_ERROR);
+            }
+        },
+        [queryClient, expire],
+    );
 
     useEffect(() => {
         if (bootstrapped.current || !resumesQuery.isSuccess) return;
         bootstrapped.current = true;
-        void load();
-    }, [load, resumesQuery.isSuccess]);
+        void load(resumesQuery.data);
+    }, [load, resumesQuery.data, resumesQuery.isSuccess]);
 
     useEffect(() => {
-        const failures = [resumesQuery.error, foldersQuery.error].filter((problem): problem is Error => problem !== null && !(problem instanceof ApiError && problem.status === 401));
-        if (failures.length > 0) setError("Could not load your resumes.");
-    }, [resumesQuery.error, foldersQuery.error]);
+        const errors = [resumesQuery.error, foldersQuery.error];
+        if (errors.some((problem) => problem instanceof ApiError && problem.status === 401)) {
+            expire();
+            return;
+        }
+        if (errors.some((problem) => problem !== null)) setError(LOAD_ERROR);
+    }, [resumesQuery.error, foldersQuery.error, expire]);
+
+    useEffect(() => {
+        if (email !== null) setExpired(false);
+    }, [email]);
+
+    useEffect(() => {
+        const message = takeAdoptNotice();
+        if (message) setNotice(message);
+    }, []);
+
+    async function retryLoad() {
+        setError(null);
+        const [fetched] = await Promise.all([resumesQuery.refetch(), foldersQuery.refetch()]);
+        if (fetched.error) {
+            setError(LOAD_ERROR);
+            return;
+        }
+        await load(fetched.data);
+    }
 
     useEffect(() => {
         if (previousDraftId.current === draft.id) return;
@@ -635,8 +684,13 @@ export default function ResumePage() {
         }
     }
 
-    async function open(id: string) {
+    function confirmDiscard() {
+        return !dirty || confirm("Discard these unsaved changes?");
+    }
+
+    async function open(id: string, force = false) {
         if (draft.id === id) return;
+        if (!force && !confirmDiscard()) return;
         setError(null);
         setNotice(null);
         setPasting(false);
@@ -652,10 +706,8 @@ export default function ResumePage() {
     }
 
     function changeTheme(next: ThemePref) {
-        savePalette(DEFAULT_PALETTE);
-        saveTheme(next, DEFAULT_PALETTE);
+        saveTheme(next, palette);
         setTheme(next);
-        setPalette(DEFAULT_PALETTE);
     }
 
     function changePalette(next: PaletteId) {
@@ -680,17 +732,19 @@ export default function ResumePage() {
         setNotice("Loaded a sample resume. Save to compile the PDF.");
     }
 
-    function startNew(folderId: string | null = null) {
+    function startNew(folderId: string | null = null): boolean {
+        if (!confirmDiscard()) return false;
         setDraft({ ...EMPTY, folderId });
         setSaved(null);
         resetHistory();
         setPasting(false);
         setError(null);
         setNotice(null);
+        return true;
     }
 
     function newFileIn(folderId: string | null) {
-        startNew(folderId);
+        if (!startNew(folderId)) return;
         if (folderId !== null) setExpanded((current) => addExpanded(current, folderTrail(folders, folderId)));
         window.requestAnimationFrame(() => {
             titleRef.current?.focus();
@@ -721,14 +775,14 @@ export default function ResumePage() {
     }
 
     function discard() {
-        if (dirty && !confirm("Discard these unsaved changes?")) return;
+        if (!confirmDiscard()) return;
         setDraft(EMPTY);
         draftRef.current = EMPTY;
         setSaved(null);
         resetHistory();
         setPasting(false);
         setNotice(null);
-        void load();
+        void load(resumesQuery.data);
     }
 
     async function remove() {
@@ -743,7 +797,7 @@ export default function ResumePage() {
             resetHistory();
             setPasting(false);
             setNotice(null);
-            if (rest.length) await open(rest[0].id);
+            if (rest.length) await open(rest[0].id, true);
         } catch (problem) {
             setError(problem instanceof ApiError ? problem.message : "Could not delete that resume.");
         } finally {
@@ -803,19 +857,33 @@ export default function ResumePage() {
     }
 
     useEffect(() => {
-        void loadProvider().then(() => {
-            setProvider(currentProvider());
-            setStoredKey(keyOnServer());
-        });
+        void loadProvider()
+            .then(() => {
+                setProvider(currentProvider());
+                setStoredKey(keyOnServer());
+            })
+            .catch((problem) => setReviewError(problem instanceof ApiError ? problem.message : "Could not load provider settings."));
     }, []);
 
-    useEffect(() => () => window.clearTimeout(providerTimer.current), []);
+    useEffect(
+        () => () => {
+            window.clearTimeout(providerTimer.current);
+            if (pendingProvider.current) void saveProvider(pendingProvider.current).catch(() => undefined);
+        },
+        [],
+    );
 
     function updateProvider(next: Provider) {
         setProvider(next);
+        pendingProvider.current = next;
         window.clearTimeout(providerTimer.current);
         providerTimer.current = window.setTimeout(() => {
-            void saveProvider(next).then(() => setStoredKey(keyOnServer()));
+            const pending = pendingProvider.current;
+            pendingProvider.current = null;
+            if (!pending) return;
+            void saveProvider(pending)
+                .then(() => setStoredKey(keyOnServer()))
+                .catch((problem) => setReviewError(problem instanceof ApiError ? problem.message : "Could not save provider settings."));
         }, 600);
     }
 
@@ -835,7 +903,7 @@ export default function ResumePage() {
     ];
     if (!latex && draft.text.trim() !== "") commands.push({ id: "convert", group: "Actions", label: "Convert to LaTeX", icon: <Wand size={16} />, run: convertToLatex });
     if (draft.id) commands.push({ id: "new", group: "Actions", label: "New resume", icon: <Plus size={16} />, run: () => startNew() });
-    if (empty) commands.push({ id: "sample", group: "Actions", label: "Load sample resume", icon: <FileText size={16} />, disabled: busy, run: loadSample });
+    if (empty) commands.push({ id: "sample", group: "Actions", label: "Try a sample", keywords: "sample resume example", icon: <FileText size={16} />, disabled: busy, run: loadSample });
     if (draft.id) commands.push({ id: "delete", group: "Actions", label: "Delete resume", icon: <Trash size={16} />, disabled: busy, run: () => void remove() });
     commands.push(email ? { id: "signout", group: "Actions", label: "Sign out", icon: <LogOut size={16} />, run: () => void signOut() } : { id: "signin", group: "Actions", label: "Sign in", icon: <User size={16} />, run: () => window.location.assign("/login") });
     for (const panel of PANELS) {
@@ -864,10 +932,27 @@ export default function ResumePage() {
     });
 
     const signOut = async () => {
-        await logout().catch(() => undefined);
+        try {
+            await logout();
+        } catch (problem) {
+            setError(problem instanceof ApiError ? problem.message : "Could not sign out. Check your connection, then try again.");
+            return;
+        }
         queryClient.clear();
         window.location.assign("/");
     };
+
+    if (loading) {
+        return (
+            <div className="studio">
+                <main className="stage" id="resume-content" tabIndex={-1}>
+                    <div className="pane-body pane-empty">
+                        <p className="hint">Loading your resumes…</p>
+                    </div>
+                </main>
+            </div>
+        );
+    }
 
     const accountRow = email ? (
         <button type="button" className="switcher-row account" title={email} aria-label={`Sign out (${email})`} onClick={() => void signOut()}>
@@ -937,7 +1022,7 @@ export default function ResumePage() {
                     />
                 </>
             )}
-            <main className="stage" id="resume-content">
+            <main className="stage" id="resume-content" tabIndex={-1}>
                 <h1 className="sr-only">{draft.name.trim() || "Untitled resume"}</h1>
                 <header className="topbar">
                     {compact && (
@@ -963,9 +1048,9 @@ export default function ResumePage() {
                                 })}
                             </fieldset>
                         )}
-                        <button type="button" className="cmd-trigger" aria-label="Open command palette" aria-keyshortcuts="Control+K Meta+K" onClick={() => setCommandsOpen(true)}>
+                        <button type="button" className="cmd-trigger" aria-label="Commands" aria-keyshortcuts="Control+K Meta+K" onClick={() => setCommandsOpen(true)}>
                             <Search size={15} />
-                            <span className="cmd-label">Jump to</span>
+                            <span className="cmd-label">Commands</span>
                             <kbd>{MOD} K</kbd>
                         </button>
                         {compact && (
@@ -975,7 +1060,7 @@ export default function ResumePage() {
                         )}
                         <button type="button" className="btn primary save" disabled={busy || !dirty} title="Save (Ctrl/Cmd+S)" aria-keyshortcuts="Control+S Meta+S" onClick={() => void save()}>
                             <Save size={15} />
-                            <span>{busy ? "Saving…" : "Save"}</span>
+                            <span>{saveMutation.isPending ? "Saving…" : "Save"}</span>
                         </button>
                     </div>
                 </header>
@@ -992,10 +1077,32 @@ export default function ResumePage() {
                     </p>
                 )}
 
+                {expired && !offline && (
+                    <p className="banner error" role="alert">
+                        <AlertTriangle size={16} />
+                        <span>
+                            Your session expired.{" "}
+                            <Link className="btn link" to="/login">
+                                Sign in again
+                            </Link>
+                        </span>
+                    </p>
+                )}
+
                 {(error || notice) && !offline && (
                     <p className={error ? "banner error" : "banner notice"} role={error ? "alert" : "status"}>
                         {error ? <AlertTriangle size={16} /> : <Info size={16} />}
-                        <span>{error ?? notice}</span>
+                        <span>
+                            {error ?? notice}
+                            {error === LOAD_ERROR && (
+                                <>
+                                    {" "}
+                                    <button type="button" className="btn link" onClick={() => void retryLoad()}>
+                                        Retry
+                                    </button>
+                                </>
+                            )}
+                        </span>
                     </p>
                 )}
 
@@ -1067,7 +1174,7 @@ export default function ResumePage() {
                                                             <Trash size={15} />
                                                         </button>
                                                     ) : (
-                                                        <button type="button" className="btn quiet" disabled={busy} onClick={discard}>
+                                                        <button type="button" className="btn quiet" disabled={busy || !dirty} onClick={discard}>
                                                             {dirty ? "Discard" : "Cancel"}
                                                         </button>
                                                     )}
@@ -1221,6 +1328,11 @@ export default function ResumePage() {
                         })}
                     </nav>
                 )}
+                {compact && (
+                    <span className="sr-only" role="status" aria-live="polite">
+                        {status.label}
+                    </span>
+                )}
                 <footer className="statusbar">
                     <span className="status-item" role="status" aria-live="polite">
                         <span className={`status-dot ${status.kind}`} aria-hidden="true" />
@@ -1283,11 +1395,10 @@ function Preview({ text, stale }: { text: string; stale: boolean }) {
             return next;
         });
 
-    useEffect(() => {
-        const id = ++latest.current;
-        setBusy(true);
-        setError(null);
-        void (async () => {
+    const compile = useCallback(
+        async (id: number) => {
+            setBusy(true);
+            setError(null);
             try {
                 const blob = await compileLatex(text);
                 const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -1302,8 +1413,13 @@ function Preview({ text, stale }: { text: string; stale: boolean }) {
             } finally {
                 if (id === latest.current) setBusy(false);
             }
-        })();
-    }, [text]);
+        },
+        [text],
+    );
+
+    useEffect(() => {
+        void compile(++latest.current);
+    }, [compile]);
 
     useEffect(
         () => () => {
@@ -1343,11 +1459,22 @@ function Preview({ text, stale }: { text: string; stale: boolean }) {
                 {url && !error && (
                     <a className="btn quiet end" href={url} target="_blank" rel="noreferrer">
                         <ExternalLink size={14} />
-                        Open
+                        Open PDF
                     </a>
                 )}
             </div>
-            <div className="pane-body fill">{error ? <pre className="log">{error}</pre> : pdf ? <PdfView data={pdf} zoom={zoom} onZoom={zoomBy} onReset={fit} highlight={highlight} /> : null}</div>
+            <div className="pane-body fill">
+                {error ? (
+                    <>
+                        <pre className="log">{error}</pre>
+                        <button type="button" className="btn" onClick={() => void compile(++latest.current)}>
+                            Retry
+                        </button>
+                    </>
+                ) : pdf ? (
+                    <PdfView data={pdf} zoom={zoom} onZoom={zoomBy} onReset={fit} highlight={highlight} />
+                ) : null}
+            </div>
         </>
     );
 }

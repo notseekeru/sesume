@@ -9,7 +9,7 @@ export default function NotFound() {
             <h1>Not found</h1>
             <p>That page does not exist.</p>
             <Link to="/" className="btn primary">
-                Back home
+                Back to the editor
             </Link>
         </main>
     );
