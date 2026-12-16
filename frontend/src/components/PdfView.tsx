@@ -76,10 +76,15 @@ export function PdfView({ data, zoom, onZoom, onReset, highlight }: { data: Uint
         if (!node || width === 0) return;
         let alive = true;
         let task: PDFDocumentLoadingTask | null = null;
+        let observer: IntersectionObserver | null = null;
         setError(null);
         marks.current = [];
         layers.current = [];
         node.replaceChildren();
+
+        const fail = (problem: unknown) => {
+            if (alive) setError(problem instanceof Error ? problem.message : "That PDF could not be rendered. Open it in a new tab or reload the page.");
+        };
 
         (async () => {
             const { getDocument, GlobalWorkerOptions } = await import("pdfjs-dist");
@@ -87,36 +92,80 @@ export function PdfView({ data, zoom, onZoom, onReset, highlight }: { data: Uint
             task = getDocument({ data: new Uint8Array(data) });
             const doc = await task.promise;
             const ratio = Math.min(PIXEL_RATIO_CAP, window.devicePixelRatio || 1);
-            for (let index = 1; index <= doc.numPages; index += 1) {
-                if (!alive) break;
+            const wraps: HTMLDivElement[] = [];
+            const queue: number[] = [];
+            let busy = false;
+
+            const draw = async (index: number) => {
                 const page = await doc.getPage(index);
                 const base = page.getViewport({ scale: 1 });
                 const viewport = page.getViewport({ scale: (width * ratio) / base.width });
                 const canvas = document.createElement("canvas");
                 canvas.className = "pdf-page";
+                canvas.setAttribute("aria-hidden", "true");
                 canvas.width = Math.floor(viewport.width);
                 canvas.height = Math.floor(viewport.height);
                 await page.render({ canvas, viewport }).promise;
+                if (!alive) return;
+                const content = await page.getTextContent();
+                const items = content.items.filter((item) => "str" in item) as unknown as PdfTextItem[];
+                marks.current[index - 1] = highlightRects(items, content.styles as Record<string, { fontFamily?: string }>, base.transform, base.width, base.height);
+                const text = document.createElement("div");
+                text.className = "sr-only";
+                text.textContent = `Page ${index}. ${items
+                    .map((item) => item.str)
+                    .join(" ")
+                    .replace(/\s+/g, " ")
+                    .trim()}`;
+                wraps[index - 1]?.prepend(canvas);
+                wraps[index - 1]?.append(text);
+                page.cleanup();
+                paintRef.current();
+            };
+
+            const pump = async () => {
+                if (busy) return;
+                busy = true;
+                try {
+                    while (queue.length && alive) await draw(queue.shift() as number);
+                } finally {
+                    busy = false;
+                }
+            };
+
+            observer = new IntersectionObserver(
+                (entries) => {
+                    for (const entry of entries) {
+                        if (!entry.isIntersecting) continue;
+                        observer?.unobserve(entry.target);
+                        queue.push(Number((entry.target as HTMLElement).dataset.page));
+                    }
+                    void pump().catch(fail);
+                },
+                { root: view.current, rootMargin: "50% 0px" },
+            );
+
+            for (let index = 1; index <= doc.numPages; index += 1) {
                 if (!alive) break;
+                const page = await doc.getPage(index);
+                const base = page.getViewport({ scale: 1 });
                 const layer = document.createElement("div");
                 layer.className = "pdf-mark-layer";
                 const wrap = document.createElement("div");
                 wrap.className = "pdf-page-wrap";
-                wrap.append(canvas, layer);
+                wrap.dataset.page = String(index);
+                wrap.style.aspectRatio = `${base.width} / ${base.height}`;
+                wrap.append(layer);
                 node.append(wrap);
+                wraps[index - 1] = wrap;
                 layers.current[index - 1] = layer;
-                const content = await page.getTextContent();
-                const items = content.items.filter((item) => "str" in item) as unknown as PdfTextItem[];
-                marks.current[index - 1] = highlightRects(items, content.styles as Record<string, { fontFamily?: string }>, base.transform, base.width, base.height);
-                page.cleanup();
-                paintRef.current();
+                observer.observe(wrap);
             }
-        })().catch((problem: unknown) => {
-            if (alive) setError(problem instanceof Error ? problem.message : "That PDF could not be rendered.");
-        });
+        })().catch(fail);
 
         return () => {
             alive = false;
+            observer?.disconnect();
             marks.current = [];
             layers.current = [];
             node.replaceChildren();
@@ -141,7 +190,11 @@ export function PdfView({ data, zoom, onZoom, onReset, highlight }: { data: Uint
         // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region has to take focus before its keyboard zoom shortcuts can fire
         <section className="pdf-view" ref={view} aria-label="PDF preview" tabIndex={0} onKeyDown={keys}>
             <div className="pdf-pages" ref={host} style={{ "--page-width": `${(width * zoom) / 100}px` } as CSSProperties} />
-            {error && <p className="alert pad">{error}</p>}
+            {error && (
+                <p className="alert pad" role="alert">
+                    {error}
+                </p>
+            )}
         </section>
     );
 }

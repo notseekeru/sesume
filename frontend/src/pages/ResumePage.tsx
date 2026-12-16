@@ -316,6 +316,15 @@ export default function ResumePage() {
     const status = busy ? { kind: "busy", label: "Working" } : dirty ? { kind: "dirty", label: "Unsaved changes" } : draft.id === null ? { kind: "draft", label: "Draft" } : { kind: "saved", label: "Saved" };
 
     useEffect(() => {
+        if (!dirty) return;
+        function warn(event: BeforeUnloadEvent) {
+            event.preventDefault();
+        }
+        window.addEventListener("beforeunload", warn);
+        return () => window.removeEventListener("beforeunload", warn);
+    }, [dirty]);
+
+    useEffect(() => {
         const timer = window.setTimeout(() => {
             try {
                 localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
@@ -881,6 +890,9 @@ export default function ResumePage() {
 
     return (
         <div className="studio">
+            <a className="skip-link" href="#resume-content">
+                Skip to content
+            </a>
             <aside className="rail">
                 <div className="rail-brand">
                     <Logo />
@@ -925,7 +937,8 @@ export default function ResumePage() {
                     />
                 </>
             )}
-            <div className="stage">
+            <main className="stage" id="resume-content">
+                <h1 className="sr-only">{draft.name.trim() || "Untitled resume"}</h1>
                 <header className="topbar">
                     {compact && (
                         <button type="button" className="btn icon quiet topbar-explorer" aria-label="Toggle file explorer" aria-pressed={drawerOpen} aria-keyshortcuts="Control+B Meta+B" title={`Files (${MOD} B)`} onClick={toggleExplorer}>
@@ -933,7 +946,7 @@ export default function ResumePage() {
                         </button>
                     )}
                     <div className="title-wrap">
-                        <input ref={titleRef} className="title-input" value={draft.name} maxLength={80} placeholder="Untitled resume" aria-label="Resume name" onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} />
+                        <input ref={titleRef} name="name" className="title-input" value={draft.name} maxLength={80} placeholder="Untitled resume" aria-label="Resume name" autoComplete="off" onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} />
                     </div>
                     <div className="topbar-tools">
                         {!compact && (
@@ -962,7 +975,7 @@ export default function ResumePage() {
                         )}
                         <button type="button" className="btn primary save" disabled={busy || !dirty} title="Save (Ctrl/Cmd+S)" aria-keyshortcuts="Control+S Meta+S" onClick={() => void save()}>
                             <Save size={15} />
-                            <span>{busy ? "Saving..." : "Save"}</span>
+                            <span>{busy ? "Saving…" : "Save"}</span>
                         </button>
                     </div>
                 </header>
@@ -1094,7 +1107,7 @@ export default function ResumePage() {
                                                         <span className="drop-icon" aria-hidden="true">
                                                             <Upload size={22} />
                                                         </span>
-                                                        <span className="dropzone-title">{dropping ? "Drop it" : busy ? "Reading the PDF..." : "Drop PDF"}</span>
+                                                        <span className="dropzone-title">{dropping ? "Drop it" : busy ? "Reading the PDF…" : "Drop PDF"}</span>
                                                         <span className="drop-hint">Drop a PDF to extract editable text</span>
                                                         <input
                                                             type="file"
@@ -1130,7 +1143,7 @@ export default function ResumePage() {
                                                     suggestions={suggestions}
                                                     ghost={hover}
                                                     focus={focus}
-                                                    placeholder="Paste your resume here..."
+                                                    placeholder="Paste your resume here…"
                                                     vim={vim}
                                                     keymap={keymap}
                                                     onVimMode={setVimMode}
@@ -1209,7 +1222,7 @@ export default function ResumePage() {
                     </nav>
                 )}
                 <footer className="statusbar">
-                    <span className="status-item">
+                    <span className="status-item" role="status" aria-live="polite">
                         <span className={`status-dot ${status.kind}`} aria-hidden="true" />
                         {status.label}
                     </span>
@@ -1225,7 +1238,7 @@ export default function ResumePage() {
                         <kbd>{MOD} K</kbd> Commands
                     </span>
                 </footer>
-            </div>
+            </main>
             <CommandPalette open={commandsOpen} commands={commands} onClose={() => setCommandsOpen(false)} />
             <VimKeymap open={keymapOpen} keymap={keymap} onChange={changeKeymap} onReset={resetKeymap} onClose={() => setKeymapOpen(false)} />
             <Settings
@@ -1324,7 +1337,7 @@ function Preview({ text, stale }: { text: string; stale: boolean }) {
                 {(busy || error || !pdf || stale) && (
                     <span className="state" aria-live="polite">
                         <span className={`state-dot ${busy ? "busy" : error ? "error" : stale ? "stale" : "waiting"}`} aria-hidden="true" />
-                        {busy ? "Compiling..." : error ? "Does not compile" : stale ? "Saved version" : "Waiting"}
+                        {busy ? "Compiling…" : error ? "Does not compile" : stale ? "Saved version" : "Waiting"}
                     </span>
                 )}
                 {url && !error && (

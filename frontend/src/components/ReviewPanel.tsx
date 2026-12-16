@@ -31,11 +31,14 @@ export function ReviewPanel({ review, busy, error, dirty, saved, provider, store
     const helper = busy ? null : !saved ? "Save the resume first." : dirty ? "Save changes first." : null;
 
     return (
-        <div className="review">
+        <div className="review" aria-busy={busy}>
+            <p className="sr-only" role="status" aria-live="polite">
+                {busy ? "Reviewing…" : review ? review.verdict : ""}
+            </p>
             <div className="review-head">
                 <button type="button" className="btn primary review-go" disabled={!saved || busy || dirty} onClick={onReview}>
                     <Sparkles size={14} />
-                    {busy ? "Reviewing..." : review ? "Re-review" : "Review resume"}
+                    {busy ? "Reviewing…" : review ? "Re-review" : "Review resume"}
                 </button>
                 {helper && <p className="hint">{helper}</p>}
             </div>
@@ -131,9 +134,20 @@ export function ReviewPanel({ review, busy, error, dirty, saved, provider, store
                 </summary>
                 <div className="provider-body">
                     <p className="hint">{account ? "The key is encrypted and stored on your account." : "The key stays in this tab and is gone on reload."}</p>
-                    <input className="field" aria-label="Base URL" placeholder="Base URL, e.g. https://api.openai.com/v1" maxLength={PROVIDER_MAX.baseUrl} value={provider.baseUrl} onChange={(event) => onProvider({ ...provider, baseUrl: event.target.value })} />
-                    <input className="field" aria-label="Model" placeholder="Model" maxLength={PROVIDER_MAX.model} value={provider.model} onChange={(event) => onProvider({ ...provider, model: event.target.value })} />
-                    <input className="field" type="password" aria-label="API key" placeholder={storedKey && !provider.key ? "Saved, type to replace" : "API key"} maxLength={PROVIDER_MAX.key} value={provider.key} onChange={(event) => onProvider({ ...provider, key: event.target.value })} />
+                    <input
+                        className="field"
+                        type="url"
+                        inputMode="url"
+                        name="base-url"
+                        aria-label="Base URL"
+                        placeholder="Base URL, e.g. https://api.openai.com/v1"
+                        autoComplete="off"
+                        maxLength={PROVIDER_MAX.baseUrl}
+                        value={provider.baseUrl}
+                        onChange={(event) => onProvider({ ...provider, baseUrl: event.target.value })}
+                    />
+                    <input className="field" name="model" aria-label="Model" placeholder="gpt-4o-mini…" autoComplete="off" maxLength={PROVIDER_MAX.model} value={provider.model} onChange={(event) => onProvider({ ...provider, model: event.target.value })} />
+                    <input className="field" type="password" name="api-key" aria-label="API key" placeholder={storedKey && !provider.key ? "Saved, type to replace" : "sk-…"} autoComplete="off" maxLength={PROVIDER_MAX.key} value={provider.key} onChange={(event) => onProvider({ ...provider, key: event.target.value })} />
                 </div>
             </details>
         </div>

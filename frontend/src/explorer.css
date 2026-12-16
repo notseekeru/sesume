@@ -126,9 +126,17 @@
     opacity: 1;
 }
 
-.explorer-input:focus {
-    outline: none;
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+.btn.icon.explorer-draft-action {
+    flex: none;
+    width: 26px;
+    height: 26px;
+    border-radius: 5px;
+    color: var(--muted);
+}
+
+.btn.icon.explorer-draft-action:hover:not(:disabled),
+.btn.icon.explorer-draft-action:focus-visible {
+    color: var(--ink);
 }
 
 .explorer-error {
@@ -155,6 +163,8 @@
     width: min(300px, 86vw);
     height: 100dvh;
     max-height: 100dvh;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
     box-shadow: var(--shadow-lg);
 }
 
@@ -188,6 +198,19 @@
     }
 
     .explorer-body .resume-row {
+        height: 34px;
+    }
+
+    .explorer-input {
+        height: 34px;
+    }
+
+    .explorer-draft > svg {
+        margin-top: 9px;
+    }
+
+    .btn.icon.explorer-draft-action {
+        width: 34px;
         height: 34px;
     }
 }

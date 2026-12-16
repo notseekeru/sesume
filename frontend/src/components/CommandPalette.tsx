@@ -107,6 +107,9 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
         setActive(next.findIndex((command) => !command.disabled));
     };
 
+    const listId = "palette-list";
+    const activeId = computed >= 0 ? `palette-item-${filtered[computed].id}` : undefined;
+
     const key = (event: KeyboardEvent<HTMLDivElement>) => {
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
@@ -141,20 +144,39 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
             <div className="palette" role="dialog" aria-modal="true" aria-label="Command palette" ref={panel} onKeyDown={key}>
                 <div className="palette-head">
                     <Search size={16} />
-                    <input ref={input} className="palette-input" value={query} onChange={(event) => changeQuery(event.target.value)} placeholder="Type a command" aria-label="Search commands" />
+                    <input
+                        ref={input}
+                        className="palette-input"
+                        name="command"
+                        value={query}
+                        onChange={(event) => changeQuery(event.target.value)}
+                        placeholder="Type a command…"
+                        aria-label="Search commands"
+                        autoComplete="off"
+                        role="combobox"
+                        aria-expanded="true"
+                        aria-autocomplete="list"
+                        aria-controls={groups.length === 0 ? undefined : listId}
+                        aria-activedescendant={activeId}
+                    />
                     <kbd>Esc</kbd>
                 </div>
-                <div className="palette-list">
-                    {groups.length === 0 ? (
-                        <p className="palette-empty">No commands match.</p>
-                    ) : (
-                        groups.map((group) => (
+                {groups.length === 0 ? (
+                    <p className="palette-empty">No commands match.</p>
+                ) : (
+                    <div className="palette-list" id={listId} role="listbox" aria-label="Commands">
+                        {groups.map((group) => (
                             <div className="palette-group" key={group.name}>
-                                <div className="palette-group-label">{group.name}</div>
+                                <div className="palette-group-label" aria-hidden="true">
+                                    {group.name}
+                                </div>
                                 {group.items.map(({ command, index }) => (
                                     <button
                                         key={command.id}
+                                        id={`palette-item-${command.id}`}
                                         type="button"
+                                        role="option"
+                                        aria-selected={index === computed}
                                         className={index === computed ? "palette-item active" : "palette-item"}
                                         disabled={command.disabled}
                                         onMouseMove={() => {
@@ -171,9 +193,9 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
                                     </button>
                                 ))}
                             </div>
-                        ))
-                    )}
-                </div>
+                        ))}
+                    </div>
+                )}
                 <div className="palette-foot">
                     <span>
                         <kbd>↑</kbd>

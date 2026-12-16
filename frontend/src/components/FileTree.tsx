@@ -99,9 +99,11 @@ export function FileTree({ folders, rows, activeId, dirty, expanded, onToggle, o
                     <input
                         ref={inputRef}
                         className="tree-folder-input"
+                        name="folder-name"
                         value={folderName}
-                        placeholder="Folder name"
+                        placeholder="Folder name…"
                         aria-label="Folder name"
+                        autoComplete="off"
                         aria-invalid={folderError ? true : undefined}
                         onChange={(event) => {
                             setFolderName(event.target.value);
@@ -142,7 +144,7 @@ export function FileTree({ folders, rows, activeId, dirty, expanded, onToggle, o
             entries.push(
                 <Fragment key={`folder:${folder.id}`}>
                     <div className="tree-row tree-folder-row">
-                        <button type="button" className="resume-row tree-folder-toggle" role="menuitem" aria-expanded={open} style={{ paddingLeft: 8 + depth * 14 }} onClick={() => onToggle(folder.id)}>
+                        <button type="button" className="resume-row tree-folder-toggle" aria-expanded={open} style={{ paddingLeft: 8 + depth * 14 }} onClick={() => onToggle(folder.id)}>
                             <ChevronRight size={14} className={open ? "tree-chevron open" : "tree-chevron"} />
                             <FolderIcon size={15} />
                             <span className="resume-name">{folder.name}</span>
@@ -167,9 +169,8 @@ export function FileTree({ folders, rows, activeId, dirty, expanded, onToggle, o
                     key={`file:${row.id}`}
                     type="button"
                     className="resume-row tree-file"
-                    role="menuitem"
                     aria-current={row.id === activeId ? "true" : undefined}
-                    style={{ paddingLeft: 8 + depth * 14 }}
+                    style={{ paddingLeft: 8 + depth * 14, contentVisibility: "auto", containIntrinsicSize: "auto 26px" }}
                     onClick={() => {
                         onOpen(row.id);
                         onClose();
@@ -177,7 +178,12 @@ export function FileTree({ folders, rows, activeId, dirty, expanded, onToggle, o
                 >
                     <FileText size={14} />
                     <span className="resume-name">{row.name}</span>
-                    {row.id === activeId && dirty && <span className="resume-dot" title="Unsaved changes" aria-hidden="true" />}
+                    {row.id === activeId && dirty && (
+                        <>
+                            <span className="resume-dot" title="Unsaved changes" aria-hidden="true" />
+                            <span className="sr-only">Unsaved changes</span>
+                        </>
+                    )}
                 </button>,
             );
         }
@@ -190,8 +196,9 @@ export function FileTree({ folders, rows, activeId, dirty, expanded, onToggle, o
         <>
             <div className="tree-root-actions">
                 {activeId !== null && (
-                    <button type="button" className="resume-new" role="menuitem" onClick={() => newFile(null)}>
-                        <Plus size={14} />+ New
+                    <button type="button" className="resume-new" onClick={() => newFile(null)}>
+                        <Plus size={14} />
+                        New
                     </button>
                 )}
                 <button type="button" className="btn icon quiet tree-action tree-root-new-folder" aria-label="New folder" title="New folder" onClick={() => openFolderInput(null)}>

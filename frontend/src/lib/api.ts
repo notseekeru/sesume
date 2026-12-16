@@ -13,7 +13,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const response = await fetch(`${BASE}${path}`, init);
     if (!response.ok) {
         const body = (await response.json().catch(() => null)) as { detail?: unknown } | null;
-        throw new ApiError(response.status, typeof body?.detail === "string" ? body.detail : `Request failed (${response.status}).`);
+        throw new ApiError(response.status, typeof body?.detail === "string" ? body.detail : `Request failed (${response.status}). Try again.`);
     }
     if (response.status === 204) return undefined as T;
     return (await response.json()) as T;
@@ -238,7 +238,7 @@ function localWrite(rows: LocalResume[]): void {
 
 function localFind(id: string): LocalResume {
     const row = localRead().find((item) => item.id === id);
-    if (!row) throw new ApiError(404, "Resume not found");
+    if (!row) throw new ApiError(404, "Resume not found. It may have been deleted. Go back to the list.");
     return row;
 }
 
@@ -315,7 +315,7 @@ function localFolderOrder(folders: Folder[]): Folder[] {
 
 function localFolderRef(raw: string | null | undefined): string | null {
     if (raw === null || raw === undefined) return null;
-    if (!localFoldersRead().some((folder) => folder.id === raw)) throw new ApiError(404, "Folder not found");
+    if (!localFoldersRead().some((folder) => folder.id === raw)) throw new ApiError(404, "Folder not found. It may have been deleted. Pick another folder.");
     return raw;
 }
 
@@ -377,11 +377,11 @@ export async function createFolder(input: FolderInput): Promise<Folder> {
     const parentId = input.parentId ?? null;
     const folders = localFoldersRead();
     if (parentId !== null) {
-        if (!folders.some((folder) => folder.id === parentId)) throw new ApiError(404, "Parent folder not found");
+        if (!folders.some((folder) => folder.id === parentId)) throw new ApiError(404, "Parent folder not found. It may have been deleted. Pick a different parent folder.");
         if (folderDepth(folders, parentId) >= FOLDER_DEPTH) throw new ApiError(422, `Folders can only go ${FOLDER_DEPTH} levels deep.`);
     }
     if (folders.length >= FOLDER_CAP) throw new ApiError(409, `You have ${FOLDER_CAP} folders. Delete one to make room.`);
-    if (siblingNameTaken(folders, name, parentId)) throw new ApiError(409, "A folder with that name already exists here.");
+    if (siblingNameTaken(folders, name, parentId)) throw new ApiError(409, "A folder with that name already exists here. Pick a different name.");
     const now = new Date().toISOString();
     const created: Folder = { id: uid(), name, parent_id: parentId, created_at: now, updated_at: now };
     localFoldersWrite([...folders, created]);
@@ -414,9 +414,9 @@ export async function reviewResume(id: string): Promise<ResumeReview> {
     for (let waited = 0; waited < REVIEW_WAIT; waited += REVIEW_POLL) {
         await new Promise((resolve) => setTimeout(resolve, REVIEW_POLL));
         const next = await request<ResumeReview | ReviewStatus | null>(`/resumes/${id}/review`);
-        if (next === null) throw new ApiError(502, "The review went missing before it finished.");
+        if (next === null) throw new ApiError(502, "The review went missing before it finished. Run the review again.");
         if ("levels" in next) return next;
-        if (next.status === "failed") throw new ApiError(502, next.error ?? "The review failed.");
+        if (next.status === "failed") throw new ApiError(502, next.error ?? "The review failed. Try again.");
     }
     throw new ApiError(504, "The review is still running. Reload in a moment.");
 }
@@ -439,7 +439,7 @@ export async function compileLatex(text: string): Promise<Blob> {
     });
     if (!response.ok) {
         const body = (await response.json().catch(() => null)) as { detail?: unknown } | null;
-        throw new ApiError(response.status, typeof body?.detail === "string" ? body.detail : "Could not compile this document.");
+        throw new ApiError(response.status, typeof body?.detail === "string" ? body.detail : "Could not compile this document. Fix the LaTeX and compile again.");
     }
     return response.blob();
 }

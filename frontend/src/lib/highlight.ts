@@ -25,7 +25,7 @@ interface PdfTextStyle {
     fontFamily?: string;
 }
 
-export const HIGHLIGHT_HINT = "Highlight keywords: Action words, hard skills & tools, soft skills, metrics, achievements";
+export const HIGHLIGHT_HINT = "Highlight keywords: action words, hard skills & tools, soft skills, metrics, achievements";
 
 const PRIORITY: Record<HighlightKind, number> = { hard: 4, soft: 3, metric: 2, action: 1, achievement: 0 };
 
@@ -421,7 +421,7 @@ let measure: CanvasRenderingContext2D | null = null;
 function measureContext(): CanvasRenderingContext2D {
     if (measure) return measure;
     const context = document.createElement("canvas").getContext("2d");
-    if (!context) throw new Error("2d canvas unavailable");
+    if (!context) throw new Error("2d canvas unavailable. Reload the page.");
     measure = context;
     return context;
 }

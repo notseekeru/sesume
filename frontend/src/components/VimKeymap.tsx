@@ -33,10 +33,9 @@ export function VimKeymap({ open, keymap, onChange, onReset, onClose }: VimKeyma
     const backdrop = useRef<HTMLDivElement>(null);
     const previous = useRef<HTMLElement | null>(null);
 
-    if (open && previous.current === null) previous.current = document.activeElement as HTMLElement | null;
-
     useLayoutEffect(() => {
         if (!open) return;
+        previous.current = document.activeElement as HTMLElement | null;
         setCapturing(null);
         setConflict(null);
         panel.current?.focus();
@@ -180,7 +179,9 @@ export function VimKeymap({ open, keymap, onChange, onReset, onClose }: VimKeyma
                                             <span className="keymap-label" title={def.label}>
                                                 {def.label}
                                             </span>
-                                            <kbd className="keymap-chip">{binding}</kbd>
+                                            <kbd className="keymap-chip" translate="no">
+                                                {binding}
+                                            </kbd>
                                             <button type="button" className={capturingThis ? "keymap-action capture" : "keymap-action"} onClick={() => startCapture(def.id)} aria-label={capturingThis ? `Waiting for key for ${def.label}` : `Change ${def.label} binding`} aria-pressed={capturingThis}>
                                                 {capturingThis ? "Press key" : "Change"}
                                             </button>
@@ -195,7 +196,7 @@ export function VimKeymap({ open, keymap, onChange, onReset, onClose }: VimKeyma
                                         )}
                                         {conflictHere && (
                                             <p className="keymap-error" role="alert">
-                                                Conflicts with {LABELS.get(conflictHere.otherId) ?? conflictHere.otherId}
+                                                Conflicts with {LABELS.get(conflictHere.otherId) ?? conflictHere.otherId}. Pick another key, or reset to defaults.
                                             </p>
                                         )}
                                     </div>
@@ -206,7 +207,7 @@ export function VimKeymap({ open, keymap, onChange, onReset, onClose }: VimKeyma
                 </div>
                 <footer className="keymap-foot">
                     <span className="keymap-foot-hint">
-                        <kbd>Esc</kbd> Close
+                        <kbd translate="no">Esc</kbd> Close
                     </span>
                     <button type="button" className="keymap-action reset" onClick={resetAll}>
                         Reset all

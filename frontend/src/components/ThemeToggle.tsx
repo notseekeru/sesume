@@ -33,10 +33,32 @@ export function ThemeToggle({ pref, palette, onModeChange, onPaletteChange }: Th
             setOpen(false);
         }
         function key(event: globalThis.KeyboardEvent) {
-            if (event.key !== "Escape") return;
-            event.preventDefault();
-            setOpen(false);
-            triggerRef.current?.focus();
+            if (event.key === "Escape") {
+                event.preventDefault();
+                setOpen(false);
+                triggerRef.current?.focus();
+                return;
+            }
+            if (event.key !== "Tab") return;
+            const node = panelRef.current;
+            if (!node) return;
+            const focusable = node.querySelectorAll<HTMLElement>('button:not(:disabled), [href], input, [tabindex]:not([tabindex="-1"])');
+            if (!focusable.length) {
+                event.preventDefault();
+                return;
+            }
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            if (event.shiftKey && (document.activeElement === first || document.activeElement === node)) {
+                event.preventDefault();
+                last.focus();
+            } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault();
+                first.focus();
+            } else if (!node.contains(document.activeElement)) {
+                event.preventDefault();
+                first.focus();
+            }
         }
         window.addEventListener("pointerdown", down);
         window.addEventListener("keydown", key);
@@ -47,7 +69,7 @@ export function ThemeToggle({ pref, palette, onModeChange, onPaletteChange }: Th
     }, [open]);
 
     const panel = (
-        <div ref={panelRef} id={panelId} className="theme-picker" role="dialog" aria-labelledby={headingId} tabIndex={-1}>
+        <div ref={panelRef} id={panelId} className="theme-picker" role="dialog" aria-modal="true" aria-labelledby={headingId} tabIndex={-1}>
             <div className="theme-picker-head">
                 <span id={headingId} className="theme-picker-title">
                     Appearance

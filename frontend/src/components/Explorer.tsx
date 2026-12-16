@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { FOLDER_NAME_MAX, type Folder, type ResumeSummary } from "../lib/api";
 import { FileTree } from "./FileTree";
-import { FilePlus, Folder as FolderIcon, FolderPlus, Minus, X } from "./Icons";
+import { Check, FilePlus, Folder as FolderIcon, FolderPlus, Minus, X } from "./Icons";
 
 interface ExplorerProps {
     folders: Folder[];
@@ -101,9 +101,11 @@ export function Explorer({ folders, rows, activeId, dirty, expanded, onCreateFol
                             <input
                                 ref={inputRef}
                                 className="explorer-input"
+                                name="folder-name"
                                 value={folderName}
-                                placeholder="Folder name"
+                                placeholder="Folder name…"
                                 aria-label="Folder name"
+                                autoComplete="off"
                                 aria-invalid={folderError ? true : undefined}
                                 onChange={(event) => {
                                     setFolderName(event.target.value);
@@ -129,6 +131,12 @@ export function Explorer({ folders, rows, activeId, dirty, expanded, onCreateFol
                                 </span>
                             )}
                         </div>
+                        <button type="button" className="btn icon quiet explorer-draft-action" aria-label="Create folder" title="Create folder" disabled={submitting} onClick={() => void submitFolder()}>
+                            <Check size={14} />
+                        </button>
+                        <button type="button" className="btn icon quiet explorer-draft-action" aria-label="Cancel" title="Cancel" onClick={closeDraft}>
+                            <X size={14} />
+                        </button>
                     </div>
                 )}
                 <FileTree folders={folders} rows={rows} activeId={activeId} dirty={dirty} expanded={expanded} onToggle={onToggleFolder} onOpen={onOpen} onNewFile={onNewFile} onCreateFolder={onCreateFolder} onClose={compact ? onClose : () => undefined} />

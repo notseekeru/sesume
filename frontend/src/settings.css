@@ -21,7 +21,6 @@
     background: var(--surface);
     color: var(--ink);
     box-shadow: var(--shadow-lg), var(--sheen);
-    outline: none;
     animation: settings-in var(--base) var(--ease);
 }
 
@@ -308,5 +307,28 @@
 
     .settings-body {
         padding: 0 12px 4px;
+    }
+}
+
+@media (pointer: coarse) {
+    .settings-close {
+        width: 36px;
+        height: 36px;
+    }
+
+    .settings-switch {
+        width: 44px;
+        height: 26px;
+    }
+
+    .settings-switch::after {
+        top: 3px;
+        left: 3px;
+        width: 18px;
+        height: 18px;
+    }
+
+    .settings-switch[aria-checked="true"]::after {
+        transform: translateX(18px);
     }
 }
