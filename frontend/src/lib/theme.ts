@@ -77,7 +77,6 @@ export function applyTheme(pref: ThemePref, palette: PaletteId = DEFAULT_PALETTE
     const info = paletteById(palette);
     document.documentElement.dataset.theme = theme;
     document.documentElement.dataset.palette = info.id;
-    document.documentElement.style.colorScheme = theme;
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", canvasFor(info, theme));
 }
 
