@@ -12,7 +12,9 @@ export function PdfView({ data, zoom, onZoom, onReset, highlight }: { data: Uint
     const view = useRef<HTMLDivElement>(null);
     const host = useRef<HTMLDivElement>(null);
     const [width, setWidth] = useState(0);
-    const [error, setError] = useState<string | null>(null);
+    const [error, setError] = useState<{ detail: string; attempt: number } | null>(null);
+    const [loading, setLoading] = useState(true);
+    const [attempt, setAttempt] = useState(0);
     const marks = useRef<HighlightRect[][]>([]);
     const layers = useRef<HTMLDivElement[]>([]);
     const highlightRef = useRef(highlight);
@@ -78,12 +80,15 @@ export function PdfView({ data, zoom, onZoom, onReset, highlight }: { data: Uint
         let task: PDFDocumentLoadingTask | null = null;
         let observer: IntersectionObserver | null = null;
         setError(null);
+        setLoading(true);
         marks.current = [];
         layers.current = [];
         node.replaceChildren();
 
         const fail = (problem: unknown) => {
-            if (alive) setError(problem instanceof Error ? problem.message : "That PDF could not be rendered. Open it in a new tab or reload the page.");
+            if (!alive) return;
+            setError({ detail: problem instanceof Error ? problem.message : "", attempt });
+            setLoading(false);
         };
 
         (async () => {
@@ -161,6 +166,7 @@ export function PdfView({ data, zoom, onZoom, onReset, highlight }: { data: Uint
                 layers.current[index - 1] = layer;
                 observer.observe(wrap);
             }
+            if (alive) setLoading(false);
         })().catch(fail);
 
         return () => {
@@ -171,7 +177,7 @@ export function PdfView({ data, zoom, onZoom, onReset, highlight }: { data: Uint
             node.replaceChildren();
             void task?.destroy();
         };
-    }, [data, width]);
+    }, [data, width, attempt]);
 
     function keys(event: KeyboardEvent<HTMLDivElement>) {
         if (!event.ctrlKey && !event.metaKey) return;
@@ -188,13 +194,23 @@ export function PdfView({ data, zoom, onZoom, onReset, highlight }: { data: Uint
 
     return (
         // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region has to take focus before its keyboard zoom shortcuts can fire
-        <section className="pdf-view" ref={view} aria-label="PDF preview" tabIndex={0} onKeyDown={keys}>
-            <div className="pdf-pages" ref={host} style={{ "--page-width": `${(width * zoom) / 100}px` } as CSSProperties} />
-            {error && (
-                <p className="alert pad" role="alert">
-                    {error}
+        <section className="pdf-view" ref={view} aria-label="PDF preview" aria-busy={loading} tabIndex={0} onKeyDown={keys}>
+            {loading && (
+                <p className="state" role="status">
+                    <span className="state-dot busy" aria-hidden="true" />
+                    Rendering PDF…
                 </p>
             )}
+            {error && error.attempt === attempt && (
+                <p className="alert pad" role="alert">
+                    That PDF could not be rendered. Open it in a new tab or reload the page.
+                    {error.detail && ` ${error.detail}`}{" "}
+                    <button type="button" className="btn link" onClick={() => setAttempt((count) => count + 1)}>
+                        Retry
+                    </button>
+                </p>
+            )}
+            <div className="pdf-pages" ref={host} style={{ "--page-width": `${(width * zoom) / 100}px` } as CSSProperties} />
         </section>
     );
 }
