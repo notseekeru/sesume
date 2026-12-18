@@ -239,6 +239,19 @@
     background: var(--accent-on);
 }
 
+.settings-provider {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+.settings-provider .hint {
+    font-size: 11.5px;
+}
+.settings-provider .field {
+    height: 32px;
+    border-radius: 7px;
+    font-size: 12px;
+}
 .settings-account {
     display: flex;
     align-items: center;

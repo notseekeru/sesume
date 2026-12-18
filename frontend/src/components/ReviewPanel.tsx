@@ -1,8 +1,8 @@
-import { useId, useState } from "react";
-import { PROVIDER_MAX, type Provider, type ResumeReview, type ReviewLevel } from "../lib/api";
+import { useState } from "react";
+import type { ResumeReview, ReviewLevel } from "../lib/api";
 import { wordDiff } from "../lib/diff";
 import type { Suggestion } from "../lib/resumeText";
-import { ChevronDown, RotateCw, Sparkles } from "./Icons";
+import { RotateCw, Sparkles } from "./Icons";
 
 const LEVEL_LABEL: Record<string, string> = { intern: "Intern", junior: "Junior", mid: "Mid-level", senior: "Senior", staff: "Staff", principal: "Principal" };
 const CALL_LABEL: Record<string, string> = { passes: "Passes", close: "Close", fails: "Fails" };
@@ -13,10 +13,6 @@ interface ReviewPanelProps {
     error: string | null;
     dirty: boolean;
     saved: boolean;
-    provider: Provider;
-    storedKey: boolean;
-    account: boolean;
-    onProvider: (provider: Provider) => void;
     onReview: () => void;
     onApply: (source: string, rewrite: string) => boolean;
     onRetry: (source: string) => void;
@@ -25,11 +21,10 @@ interface ReviewPanelProps {
     suggestions: Suggestion[];
 }
 
-export function ReviewPanel({ review, busy, error, dirty, saved, provider, storedKey, account, onProvider, onReview, onApply, onRetry, onDismiss, onFocusLine, suggestions }: ReviewPanelProps) {
+export function ReviewPanel({ review, busy, error, dirty, saved, onReview, onApply, onRetry, onDismiss, onFocusLine, suggestions }: ReviewPanelProps) {
     const open = suggestions;
     const helper = busy ? null : !saved ? "Save the resume first." : dirty ? "Save changes first." : null;
     const [applyError, setApplyError] = useState<string | null>(null);
-    const fieldId = useId();
 
     return (
         <div className="review" aria-busy={busy}>
@@ -145,40 +140,6 @@ export function ReviewPanel({ review, busy, error, dirty, saved, provider, store
                     )}
                 </>
             )}
-
-            <details className="provider">
-                <summary>
-                    <span>
-                        Reviewer provider <span className="hint">{storedKey ? "Key saved" : "No saved key"}</span>
-                    </span>
-                    <ChevronDown size={14} />
-                </summary>
-                <div className="provider-body">
-                    <p className="hint">{account ? "The key is encrypted and stored on your account." : "The key stays in this tab and is gone on reload."}</p>
-                    <label className="hint" htmlFor={`${fieldId}-base-url`}>
-                        Base URL
-                    </label>
-                    <input id={`${fieldId}-base-url`} className="field" type="url" inputMode="url" name="base-url" placeholder="e.g. https://api.openai.com/v1" autoComplete="off" maxLength={PROVIDER_MAX.baseUrl} value={provider.baseUrl} onChange={(event) => onProvider({ ...provider, baseUrl: event.target.value })} />
-                    <label className="hint" htmlFor={`${fieldId}-model`}>
-                        Model
-                    </label>
-                    <input id={`${fieldId}-model`} className="field" name="model" placeholder="gpt-4o-mini…" autoComplete="off" maxLength={PROVIDER_MAX.model} value={provider.model} onChange={(event) => onProvider({ ...provider, model: event.target.value })} />
-                    <label className="hint" htmlFor={`${fieldId}-api-key`}>
-                        API key
-                    </label>
-                    <input
-                        id={`${fieldId}-api-key`}
-                        className="field"
-                        type="password"
-                        name="api-key"
-                        placeholder={storedKey && !provider.key ? "Saved, type to replace" : "sk-…"}
-                        autoComplete="off"
-                        maxLength={PROVIDER_MAX.key}
-                        value={provider.key}
-                        onChange={(event) => onProvider({ ...provider, key: event.target.value })}
-                    />
-                </div>
-            </details>
         </div>
     );
 }

@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { PROVIDER_MAX, type Provider } from "../lib/api";
 import { PALETTES, type PaletteId, paletteById, THEME_LABEL, type ThemePref } from "../lib/theme";
 import { Check, Keyboard, LogOut, Monitor, Moon, RotateCw, Sun, User, X } from "./Icons";
 import "../settings.css";
@@ -21,12 +22,16 @@ interface SettingsProps {
     explorer: boolean;
     onToggleExplorer: () => void;
     onResetLayout: () => void;
+    provider: Provider;
+    storedKey: boolean;
+    providerError: string | null;
+    onProvider: (provider: Provider) => void;
     email: string | null;
     onSignIn: () => void;
     onSignOut: () => void;
 }
 
-export function Settings({ open, covered, onClose, pref, palette, onModeChange, onPaletteChange, vim, onToggleVim, onEditKeymap, explorer, onToggleExplorer, onResetLayout, email, onSignIn, onSignOut }: SettingsProps) {
+export function Settings({ open, covered, onClose, pref, palette, onModeChange, onPaletteChange, vim, onToggleVim, onEditKeymap, explorer, onToggleExplorer, onResetLayout, provider, storedKey, providerError, onProvider, email, onSignIn, onSignOut }: SettingsProps) {
     const panel = useRef<HTMLDivElement>(null);
     const backdrop = useRef<HTMLDivElement>(null);
     const baseId = useId();
@@ -94,6 +99,7 @@ export function Settings({ open, covered, onClose, pref, palette, onModeChange, 
     const appearanceId = `${baseId}-appearance`;
     const editorId = `${baseId}-editor`;
     const workspaceId = `${baseId}-workspace`;
+    const providerId = `${baseId}-provider`;
     const accountId = `${baseId}-account`;
     const vimLabelId = `${baseId}-vim`;
     const explorerLabelId = `${baseId}-explorer`;
@@ -224,6 +230,54 @@ export function Settings({ open, covered, onClose, pref, palette, onModeChange, 
                                 <RotateCw size={14} />
                                 Reset pane layout
                             </button>
+                        </div>
+                    </section>
+                    <section className="settings-section" aria-labelledby={providerId}>
+                        <h3 id={providerId} className="settings-section-title">
+                            Reviewer provider
+                        </h3>
+                        <div className="settings-provider">
+                            <p className="settings-row-hint">
+                                {storedKey ? "Key saved" : "No saved key"}. {email ? "The key is encrypted and stored on your account." : "The key stays in this tab and is gone on reload."}
+                            </p>
+                            <label className="hint" htmlFor={`${baseId}-base-url`}>
+                                Base URL
+                            </label>
+                            <input
+                                id={`${baseId}-base-url`}
+                                className="field"
+                                type="url"
+                                inputMode="url"
+                                name="base-url"
+                                placeholder="e.g. https://api.openai.com/v1"
+                                autoComplete="off"
+                                maxLength={PROVIDER_MAX.baseUrl}
+                                value={provider.baseUrl}
+                                onChange={(event) => onProvider({ ...provider, baseUrl: event.target.value })}
+                            />
+                            <label className="hint" htmlFor={`${baseId}-model`}>
+                                Model
+                            </label>
+                            <input id={`${baseId}-model`} className="field" name="model" placeholder="gpt-4o-mini…" autoComplete="off" maxLength={PROVIDER_MAX.model} value={provider.model} onChange={(event) => onProvider({ ...provider, model: event.target.value })} />
+                            <label className="hint" htmlFor={`${baseId}-api-key`}>
+                                API key
+                            </label>
+                            <input
+                                id={`${baseId}-api-key`}
+                                className="field"
+                                type="password"
+                                name="api-key"
+                                placeholder={storedKey && !provider.key ? "Saved, type to replace" : "sk-…"}
+                                autoComplete="off"
+                                maxLength={PROVIDER_MAX.key}
+                                value={provider.key}
+                                onChange={(event) => onProvider({ ...provider, key: event.target.value })}
+                            />
+                            {providerError && (
+                                <p className="hint error" role="alert">
+                                    {providerError}
+                                </p>
+                            )}
                         </div>
                     </section>
                     <section className="settings-section" aria-labelledby={accountId}>

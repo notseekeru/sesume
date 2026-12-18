@@ -222,6 +222,7 @@ export default function ResumePage() {
     const [focus, setFocus] = useState<{ quote: string; n: number } | null>(null);
     const [provider, setProvider] = useState<Provider>({ baseUrl: "", model: "", key: "" });
     const [storedKey, setStoredKey] = useState(false);
+    const [providerError, setProviderError] = useState<string | null>(null);
     const providerTimer = useRef(0);
     const pendingProvider = useRef<Provider | null>(null);
     const [layout, setLayout] = useState<Layout>(loadLayout);
@@ -846,8 +847,9 @@ export default function ResumePage() {
             .then(() => {
                 setProvider(currentProvider());
                 setStoredKey(keyOnServer());
+                setProviderError(null);
             })
-            .catch((problem) => setReviewError(problem instanceof ApiError ? problem.message : "Could not load provider settings."));
+            .catch((problem) => setProviderError(problem instanceof ApiError ? problem.message : "Could not load provider settings."));
     }, []);
 
     useEffect(
@@ -860,6 +862,7 @@ export default function ResumePage() {
 
     function updateProvider(next: Provider) {
         setProvider(next);
+        setProviderError(null);
         pendingProvider.current = next;
         window.clearTimeout(providerTimer.current);
         providerTimer.current = window.setTimeout(() => {
@@ -867,8 +870,11 @@ export default function ResumePage() {
             pendingProvider.current = null;
             if (!pending) return;
             void saveProvider(pending)
-                .then(() => setStoredKey(keyOnServer()))
-                .catch((problem) => setReviewError(problem instanceof ApiError ? problem.message : "Could not save provider settings."));
+                .then(() => {
+                    setStoredKey(keyOnServer());
+                    setProviderError(null);
+                })
+                .catch((problem) => setProviderError(problem instanceof ApiError ? problem.message : "Could not save provider settings."));
         }, 600);
     }
 
@@ -1265,10 +1271,6 @@ export default function ResumePage() {
                                                     error={reviewError}
                                                     dirty={dirty}
                                                     saved={draft.id !== null}
-                                                    provider={provider}
-                                                    storedKey={storedKey}
-                                                    account={email !== null}
-                                                    onProvider={updateProvider}
                                                     onReview={() => void reviewCurrent()}
                                                     onApply={applyRewrite}
                                                     onRetry={(source) => void retryEdit(source)}
@@ -1336,6 +1338,10 @@ export default function ResumePage() {
                 explorer={compact ? drawerOpen : explorerOpen}
                 onToggleExplorer={toggleExplorer}
                 onResetLayout={resetLayout}
+                provider={provider}
+                storedKey={storedKey}
+                providerError={providerError}
+                onProvider={updateProvider}
                 email={email}
                 onSignIn={() => window.location.assign("/login")}
                 onSignOut={signOut}
