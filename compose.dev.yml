@@ -5,7 +5,7 @@ services:
       context: ./frontend
       target: dev
     ports:
-      - "${FRONTEND_PORT:-5373}:5373"
+      - "${FRONTEND_PORT:-5175}:5175"
     environment:
       DEVELOPMENT_BACKEND_URL: http://backend:4100
     volumes:

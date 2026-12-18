@@ -4,7 +4,7 @@ DEV_CMD      = docker compose -p sesume-dev -f compose.yml -f compose.dev.yml
 DEV_PROJECT  = sesume-dev
 FRONTEND_DEV = sesume_frontend_dev
 BACKEND_DEV  = sesume_backend_dev
-PORTS        = 5373 4100 5433
+PORTS        = 5175 4100 5433
 
 exec:
 	@echo "checking frontend"

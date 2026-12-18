@@ -15,7 +15,7 @@
 
 ```bash
 make build
-make up     # postgres, backend on 4100, frontend on 5373
+make up     # postgres, backend on 4100, frontend on 5175
 ```
 
 ```bash

@@ -14,7 +14,7 @@ COPY --chown=node:node . .
 
 FROM base AS dev
 
-EXPOSE 5373
+EXPOSE 5175
 
 CMD ["npm", "run", "dev", "--", "--host"]
 
