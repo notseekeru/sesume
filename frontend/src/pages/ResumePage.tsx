@@ -773,7 +773,7 @@ export default function ResumePage() {
     }
 
     async function remove() {
-        if (!draft.id || !confirm(`Delete "${draft.name}"?`)) return;
+        if (!draft.id || !confirm(`Delete “${draft.name}”?`)) return;
         setBusy(true);
         setError(null);
         try {
@@ -1016,7 +1016,7 @@ export default function ResumePage() {
                         </button>
                     )}
                     <div className="title-wrap">
-                        <input ref={titleRef} name="name" className="title-input" value={draft.name} maxLength={80} placeholder="Untitled resume" aria-label="Resume name" autoComplete="off" onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} />
+                        <input ref={titleRef} name="name" className="title-input" value={draft.name} maxLength={80} placeholder="Untitled resume…" aria-label="Resume name" autoComplete="off" onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} />
                     </div>
                     <div className="topbar-tools">
                         {!compact && (
@@ -1036,7 +1036,7 @@ export default function ResumePage() {
                         <button type="button" className="cmd-trigger" aria-label="Commands" aria-keyshortcuts="Control+K Meta+K" onClick={() => setCommandsOpen(true)}>
                             <Search size={15} />
                             <span className="cmd-label">Commands</span>
-                            <kbd>{MOD} K</kbd>
+                            <kbd>{MOD}&nbsp;K</kbd>
                         </button>
                         {compact && (
                             <button type="button" className="btn icon quiet" aria-label="Settings" aria-haspopup="dialog" aria-expanded={settingsOpen} title="Settings" onClick={openSettings}>
@@ -1313,10 +1313,10 @@ export default function ResumePage() {
                     <span className="status-item">{words.toLocaleString()} words</span>
                     <span className="status-spacer" />
                     <span className="status-item status-shortcut">
-                        <kbd>{MOD} S</kbd> Save
+                        <kbd>{MOD}&nbsp;S</kbd> Save
                     </span>
                     <span className="status-item status-shortcut">
-                        <kbd>{MOD} K</kbd> Commands
+                        <kbd>{MOD}&nbsp;K</kbd> Commands
                     </span>
                 </footer>
             </main>

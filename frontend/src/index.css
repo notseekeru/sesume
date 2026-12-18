@@ -1330,10 +1330,6 @@ kbd {
     animation: palette-in var(--base) var(--ease);
 }
 
-.theme-picker:focus {
-    outline: none;
-}
-
 .theme-picker-head {
     display: flex;
     align-items: center;
@@ -2484,6 +2480,8 @@ body.resizing .splitter::after {
     font-size: 12.5px;
     line-height: 1.55;
     color: var(--ink-soft);
+    overflow-wrap: anywhere;
+    word-break: break-word;
 }
 
 .diff del {
