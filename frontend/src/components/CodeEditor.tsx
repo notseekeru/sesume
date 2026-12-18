@@ -1,6 +1,6 @@
 import { type CSSProperties, type KeyboardEvent, type Ref, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { tokenize } from "../lib/latex";
-import { callByLine, type LineCall, lineOf } from "../lib/resumeText";
+import { callByLine, type LineCall, lineOf, type Suggestion } from "../lib/resumeText";
 import { normalCursorFromInsert, pageLineCount, pageRows, type VimMode, type VimPageKey, type VimResult, type VimSession, vimKey, vimPage, vimSession, visualDomRange } from "../lib/vim";
 import { actionForKeymapToken, DEFAULT_VIM_KEYMAP, keymapMode, type VimActionId, type VimKeymap, vimEventToken } from "../lib/vimKeymap";
 
@@ -20,6 +20,7 @@ interface CodeEditorProps {
     value: string;
     latex: boolean;
     marks: { text: string; call: LineCall }[];
+    hover: Suggestion | null;
     focus: { quote: string; n: number } | null;
     placeholder: string;
     vim: boolean;
@@ -66,7 +67,7 @@ function applySelection(node: HTMLTextAreaElement, session: VimSession, text: st
     node.setSelectionRange(at, at);
 }
 
-export function CodeEditor({ value, latex, marks, focus, placeholder, vim, keymap = DEFAULT_VIM_KEYMAP, onVimMode, onUndo, onRedo, onChange, ref }: CodeEditorProps) {
+export function CodeEditor({ value, latex, marks, hover, focus, placeholder, vim, keymap = DEFAULT_VIM_KEYMAP, onVimMode, onUndo, onRedo, onChange, ref }: CodeEditorProps) {
     const layer = useRef<HTMLPreElement>(null);
     const area = useRef<HTMLTextAreaElement>(null);
     const gutter = useRef<HTMLDivElement>(null);
@@ -90,6 +91,7 @@ export function CodeEditor({ value, latex, marks, focus, placeholder, vim, keyma
             .join(", ");
     }, [calls]);
     const [contained, setContained] = useState(false);
+    const hoverLine = useMemo(() => (hover ? lineOf(value, hover.source) : null), [hover, value]);
 
     const sync = useCallback((node: HTMLTextAreaElement) => {
         if (layer.current) {
@@ -181,6 +183,18 @@ export function CodeEditor({ value, latex, marks, focus, placeholder, vim, keyma
         if (top < viewTop || top + height > viewBottom) node.scrollTop = Math.max(0, top - LINE_HEIGHT * 3);
         sync(node);
     }, [focus, rows, sync, value]);
+
+    useLayoutEffect(() => {
+        const node = area.current;
+        if (hoverLine === null || !node) return;
+        const box = metrics[hoverLine] ?? boxes.current[hoverLine];
+        const top = box ? box.top : PAD_TOP + hoverLine * LINE_HEIGHT;
+        const height = box ? box.height : LINE_HEIGHT;
+        if (top < node.scrollTop || top + height > node.scrollTop + node.clientHeight - LINE_HEIGHT * 3) {
+            node.scrollTop = Math.max(0, top - LINE_HEIGHT * 3);
+            sync(node);
+        }
+    }, [hoverLine, metrics, sync]);
 
     useLayoutEffect(() => {
         const next = pending.current;
@@ -356,9 +370,10 @@ export function CodeEditor({ value, latex, marks, focus, placeholder, vim, keyma
                 <div ref={gutter} className="gutter-inner">
                     {rows.map((_row, index) => {
                         const call = calls.get(index);
+                        const touched = hoverLine === index;
                         const box = metrics[index];
                         return (
-                            <div key={index} className={`no${call ? ` ${call}` : ""}`} style={box ? { height: box.height } : undefined}>
+                            <div key={index} className={`no${call ? ` ${call}` : ""}${touched ? " touched" : ""}`} style={box ? { height: box.height } : undefined}>
                                 {index + 1}
                             </div>
                         );
@@ -369,10 +384,11 @@ export function CodeEditor({ value, latex, marks, focus, placeholder, vim, keyma
                 <pre ref={layer} className="layer" aria-hidden>
                     {rows.map((row, index) => {
                         const call = calls.get(index);
+                        const touched = hoverLine === index;
                         const box = metrics[index];
                         const lineStyle: CSSProperties = contained ? { contentVisibility: "auto", containIntrinsicSize: `auto ${box ? box.height : LINE_HEIGHT}px` } : {};
                         return (
-                            <span key={index} className={`line${call ? ` ${call}` : ""}`} style={contained ? lineStyle : undefined}>
+                            <span key={index} className={`line${call ? ` ${call}` : ""}${touched ? " touched" : ""}`} style={contained ? lineStyle : undefined}>
                                 {latex
                                     ? tokenize(row).map((token, at) => (
                                           <span key={`${at}:${token.text}`} className={`tok-${token.kind}`}>

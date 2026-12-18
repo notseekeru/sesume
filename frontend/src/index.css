@@ -1972,6 +1972,10 @@ body.resizing .splitter::after {
     color: var(--ok);
 }
 
+.gutter .no.touched {
+    color: var(--ink);
+}
+
 .scroller {
     position: relative;
     flex: 1;
@@ -2046,6 +2050,10 @@ body.resizing .splitter::after {
 
 .line.strong {
     background: var(--mark-strong);
+}
+
+.line.touched {
+    background: var(--accent-soft);
 }
 
 .tok-command {
