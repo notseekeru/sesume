@@ -1976,10 +1976,6 @@ body.resizing .splitter::after {
     color: var(--ok);
 }
 
-.gutter .no.touched {
-    color: var(--ink);
-}
-
 .scroller {
     position: relative;
     flex: 1;
@@ -2056,10 +2052,6 @@ body.resizing .splitter::after {
     background: var(--mark-strong);
 }
 
-.line.touched {
-    background: var(--accent-soft);
-}
-
 .tok-command {
     color: var(--code-command);
     font-weight: 500;
@@ -2072,41 +2064,6 @@ body.resizing .splitter::after {
 .tok-comment {
     color: var(--code-comment);
     font-style: italic;
-}
-
-.ghost {
-    position: absolute;
-    left: 18px;
-    right: 18px;
-    z-index: 6;
-    pointer-events: auto;
-    padding: 10px 12px;
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    background: var(--surface);
-    box-shadow: var(--sheen);
-}
-
-.ghost p {
-    margin: 0;
-    font-size: 12.5px;
-    line-height: 1.45;
-    color: var(--ink-soft);
-}
-
-.ghost .ghost-title {
-    display: inline-flex;
-    align-items: center;
-    margin: 0 0 6px;
-    padding: 2px 6px;
-    border-radius: 4px;
-    background: var(--ai);
-    color: var(--ai-ink);
-    font-family: var(--font-mono);
-    font-size: 10px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
 }
 
 .zoom {

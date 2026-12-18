@@ -22,11 +22,10 @@ interface ReviewPanelProps {
     onRetry: (source: string) => void;
     onDismiss: (source: string) => void;
     onFocusLine: (text: string) => void;
-    onHover: (hover: Suggestion | null) => void;
     suggestions: Suggestion[];
 }
 
-export function ReviewPanel({ review, busy, error, dirty, saved, provider, storedKey, account, onProvider, onReview, onApply, onRetry, onDismiss, onFocusLine, onHover, suggestions }: ReviewPanelProps) {
+export function ReviewPanel({ review, busy, error, dirty, saved, provider, storedKey, account, onProvider, onReview, onApply, onRetry, onDismiss, onFocusLine, suggestions }: ReviewPanelProps) {
     const open = suggestions;
     const helper = busy ? null : !saved ? "Save the resume first." : dirty ? "Save changes first." : null;
     const [applyError, setApplyError] = useState<string | null>(null);
@@ -74,15 +73,7 @@ export function ReviewPanel({ review, busy, error, dirty, saved, provider, store
                         ) : (
                             <ul className="edits">
                                 {open.map((line) => (
-                                    <li
-                                        key={line.source}
-                                        onMouseEnter={() => onHover(line)}
-                                        onMouseLeave={() => onHover(null)}
-                                        onFocus={() => onHover(line)}
-                                        onBlur={(event) => {
-                                            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) onHover(null);
-                                        }}
-                                    >
+                                    <li key={line.source}>
                                         <p className="diff">
                                             {wordDiff(line.source, line.rewrite).map((part, index) => (part.kind === "same" ? <span key={`${index}:${part.text}`}>{part.text}</span> : part.kind === "remove" ? <del key={`${index}:${part.text}`}>{part.text}</del> : <ins key={`${index}:${part.text}`}>{part.text}</ins>))}
                                         </p>

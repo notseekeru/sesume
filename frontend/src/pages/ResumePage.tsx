@@ -14,7 +14,7 @@ import { VimKeymap } from "../components/VimKeymap";
 import { ApiError, compileLatex, createFolder, createResume, currentProvider, deleteResume, extractResume, type Folder, keyOnServer, loadProvider, logout, type Provider, type ResumeSummary, retryRewrite, reviewResume, saveProvider, takeAdoptNotice, updateResume } from "../lib/api";
 import { isLatex } from "../lib/latex";
 import { foldersQueryOptions, queryKeys, resumeQueryOptions, resumeReviewQueryOptions, resumesQueryOptions, sessionQueryOptions } from "../lib/queries";
-import { replaceLine, type Suggestion } from "../lib/resumeText";
+import { replaceLine } from "../lib/resumeText";
 import { SAMPLE_NAME, SAMPLE_RESUME } from "../lib/sample";
 import { DEFAULT_PALETTE, loadPalette, loadTheme, nextTheme, type PaletteId, paletteById, savePalette, saveTheme, THEME_LABEL, type ThemePref } from "../lib/theme";
 import { toLatex } from "../lib/toLatex";
@@ -220,7 +220,6 @@ export default function ResumePage() {
     const [pasting, setPasting] = useState(false);
     const [dropping, setDropping] = useState(false);
     const [focus, setFocus] = useState<{ quote: string; n: number } | null>(null);
-    const [hover, setHover] = useState<Suggestion | null>(null);
     const [provider, setProvider] = useState<Provider>({ baseUrl: "", model: "", key: "" });
     const [storedKey, setStoredKey] = useState(false);
     const providerTimer = useRef(0);
@@ -575,7 +574,6 @@ export default function ResumePage() {
         setPast((list) => list.slice(0, -1));
         setFuture((list) => [...list.slice(-(MAX_UNDO - 1)), { text: draft.text, source: last.source }]);
         burst.current = 0;
-        setHover(null);
         setDraft((current) => ({ ...current, text: last.text }));
         if (last.source) finish(last.source, false);
     }
@@ -586,7 +584,6 @@ export default function ResumePage() {
         setFuture((list) => list.slice(0, -1));
         setPast((list) => [...list.slice(-(MAX_UNDO - 1)), { text: draft.text, source: next.source }]);
         burst.current = 0;
-        setHover(null);
         setDraft((current) => ({ ...current, text: next.text }));
         if (next.source) finish(next.source, true);
     }
@@ -828,7 +825,6 @@ export default function ResumePage() {
         }
         remember(source);
         burst.current = 0;
-        setHover(null);
         setDraft((current) => ({ ...current, text: next }));
         return true;
     }
@@ -841,7 +837,6 @@ export default function ResumePage() {
         }
         remember();
         burst.current = 0;
-        setHover(null);
         setDraft((current) => ({ ...current, text: next }));
         setNotice("Converted to LaTeX. Check the structure, then Save.");
     }
@@ -1232,22 +1227,7 @@ export default function ResumePage() {
                                                     </div>
                                                 </div>
                                             ) : (
-                                                <CodeEditor
-                                                    ref={editorRef}
-                                                    value={draft.text}
-                                                    latex={latex}
-                                                    marks={review?.lines ?? []}
-                                                    suggestions={suggestions}
-                                                    ghost={hover}
-                                                    focus={focus}
-                                                    placeholder="Paste your resume here…"
-                                                    vim={vim}
-                                                    keymap={keymap}
-                                                    onVimMode={setVimMode}
-                                                    onUndo={undo}
-                                                    onRedo={redo}
-                                                    onChange={editText}
-                                                />
+                                                <CodeEditor ref={editorRef} value={draft.text} latex={latex} marks={review?.lines ?? []} focus={focus} placeholder="Paste your resume here…" vim={vim} keymap={keymap} onVimMode={setVimMode} onUndo={undo} onRedo={redo} onChange={editText} />
                                             )}
                                         </>
                                     )}
@@ -1294,7 +1274,6 @@ export default function ResumePage() {
                                                     onRetry={(source) => void retryEdit(source)}
                                                     onDismiss={(source) => finish(source, true)}
                                                     onFocusLine={(quote) => setFocus((current) => ({ quote, n: (current?.n ?? 0) + 1 }))}
-                                                    onHover={setHover}
                                                     suggestions={suggestions}
                                                 />
                                             </div>
