@@ -1,49 +1,19 @@
 import type { PDFDocumentLoadingTask } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { type CSSProperties, type KeyboardEvent, useEffect, useRef, useState } from "react";
-import { type HighlightRect, highlightRects, type PdfTextItem } from "../lib/highlight";
 
 const SETTLE_MS = 250;
 const PIXEL_RATIO_CAP = 2;
 
 // AI HERE: pages rasterize at fit width and zoom scales them with CSS. Ceiling: past 100% the bitmap is
 // interpolated. Upgrade path: re-render the visible pages at the zoomed scale once the gesture settles.
-export function PdfView({ data, zoom, onZoom, onReset, highlight }: { data: Uint8Array; zoom: number; onZoom: (dir: number) => void; onReset: () => void; highlight: boolean }) {
+export function PdfView({ data, zoom, onZoom, onReset }: { data: Uint8Array; zoom: number; onZoom: (dir: number) => void; onReset: () => void }) {
     const view = useRef<HTMLDivElement>(null);
     const host = useRef<HTMLDivElement>(null);
     const [width, setWidth] = useState(0);
     const [error, setError] = useState<{ detail: string; attempt: number } | null>(null);
     const [loading, setLoading] = useState(true);
     const [attempt, setAttempt] = useState(0);
-    const marks = useRef<HighlightRect[][]>([]);
-    const layers = useRef<HTMLDivElement[]>([]);
-    const highlightRef = useRef(highlight);
-    highlightRef.current = highlight;
-    const paintRef = useRef<() => void>(() => undefined);
-    const paint = () => {
-        layers.current.forEach((layer, index) => {
-            if (!layer) return;
-            const rects = highlightRef.current ? (marks.current[index] ?? []) : [];
-            layer.replaceChildren(
-                ...rects.map((rect) => {
-                    const mark = document.createElement("span");
-                    mark.className = "pdf-mark";
-                    mark.dataset.kind = rect.kind;
-                    mark.style.left = `${rect.left * 100}%`;
-                    mark.style.top = `${rect.top * 100}%`;
-                    mark.style.width = `${rect.width * 100}%`;
-                    mark.style.height = `${rect.height * 100}%`;
-                    return mark;
-                }),
-            );
-        });
-    };
-    paintRef.current = paint;
-
-    useEffect(() => {
-        highlightRef.current = highlight;
-        paintRef.current();
-    }, [highlight]);
 
     useEffect(() => {
         const node = host.current;
@@ -81,8 +51,6 @@ export function PdfView({ data, zoom, onZoom, onReset, highlight }: { data: Uint
         let observer: IntersectionObserver | null = null;
         setError(null);
         setLoading(true);
-        marks.current = [];
-        layers.current = [];
         node.replaceChildren();
 
         const fail = (problem: unknown) => {
@@ -113,19 +81,13 @@ export function PdfView({ data, zoom, onZoom, onReset, highlight }: { data: Uint
                 await page.render({ canvas, viewport }).promise;
                 if (!alive) return;
                 const content = await page.getTextContent();
-                const items = content.items.filter((item) => "str" in item) as unknown as PdfTextItem[];
-                marks.current[index - 1] = highlightRects(items, content.styles as Record<string, { fontFamily?: string }>, base.transform, base.width, base.height);
+                const words = content.items.flatMap((item) => ("str" in item ? [item.str] : []));
                 const text = document.createElement("div");
                 text.className = "sr-only";
-                text.textContent = `Page ${index}. ${items
-                    .map((item) => item.str)
-                    .join(" ")
-                    .replace(/\s+/g, " ")
-                    .trim()}`;
+                text.textContent = `Page ${index}. ${words.join(" ").replace(/\s+/g, " ").trim()}`;
                 wraps[index - 1]?.prepend(canvas);
                 wraps[index - 1]?.append(text);
                 page.cleanup();
-                paintRef.current();
             };
 
             const pump = async () => {
@@ -154,16 +116,12 @@ export function PdfView({ data, zoom, onZoom, onReset, highlight }: { data: Uint
                 if (!alive) break;
                 const page = await doc.getPage(index);
                 const base = page.getViewport({ scale: 1 });
-                const layer = document.createElement("div");
-                layer.className = "pdf-mark-layer";
                 const wrap = document.createElement("div");
                 wrap.className = "pdf-page-wrap";
                 wrap.dataset.page = String(index);
                 wrap.style.aspectRatio = `${base.width} / ${base.height}`;
-                wrap.append(layer);
                 node.append(wrap);
                 wraps[index - 1] = wrap;
-                layers.current[index - 1] = layer;
                 observer.observe(wrap);
             }
             if (alive) setLoading(false);
@@ -172,8 +130,6 @@ export function PdfView({ data, zoom, onZoom, onReset, highlight }: { data: Uint
         return () => {
             alive = false;
             observer?.disconnect();
-            marks.current = [];
-            layers.current = [];
             node.replaceChildren();
             void task?.destroy();
         };

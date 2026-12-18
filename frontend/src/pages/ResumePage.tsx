@@ -4,7 +4,7 @@ import { type CSSProperties, Fragment, type PointerEvent, useCallback, useEffect
 import { CodeEditor, type CodeEditorHandle } from "../components/CodeEditor";
 import { type Command, CommandPalette } from "../components/CommandPalette";
 import { Explorer } from "../components/Explorer";
-import { AlertTriangle, Code, ExternalLink, Eye, FileText, Folder as FolderIcon, Gear, Highlight, Info, Keyboard, LogOut, Menu, Minus, Monitor, Moon, Plus, Redo, RotateCw, Save, Search, Sparkles, Sun, Trash, Undo, Upload, User, Wand } from "../components/Icons";
+import { AlertTriangle, Code, ExternalLink, Eye, FileText, Folder as FolderIcon, Gear, Info, Keyboard, LogOut, Menu, Minus, Monitor, Moon, Plus, Redo, RotateCw, Save, Search, Sparkles, Sun, Trash, Undo, Upload, User, Wand } from "../components/Icons";
 import { Logo } from "../components/Logo";
 import { PdfView } from "../components/PdfView";
 import { ReviewPanel } from "../components/ReviewPanel";
@@ -12,7 +12,6 @@ import { Settings } from "../components/Settings";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { VimKeymap } from "../components/VimKeymap";
 import { ApiError, compileLatex, createFolder, createResume, currentProvider, deleteResume, extractResume, type Folder, keyOnServer, loadProvider, logout, type Provider, type ResumeSummary, retryRewrite, reviewResume, saveProvider, takeAdoptNotice, updateResume } from "../lib/api";
-import { HIGHLIGHT_HINT } from "../lib/highlight";
 import { isLatex } from "../lib/latex";
 import { foldersQueryOptions, queryKeys, resumeQueryOptions, resumeReviewQueryOptions, resumesQueryOptions, sessionQueryOptions } from "../lib/queries";
 import { replaceLine, type Suggestion } from "../lib/resumeText";
@@ -41,7 +40,6 @@ const PANEL_LABEL: Record<Panel, string> = { editor: "Editor", pdf: "PDF", revie
 const LAYOUT_KEY = "sesume.layout";
 const TREE_KEY = "sesume.tree";
 const EXPLORER_KEY = "sesume.explorer";
-const HIGHLIGHT_KEY = "sesume.highlight";
 const EXPLORER_QUERY = "(min-width: 1024px)";
 const SHOW_SHARE = 0.3;
 const MIN_SHARE = 0.16;
@@ -159,14 +157,6 @@ function loadExplorerOpen(): boolean {
         return fallback;
     } catch {
         return fallback;
-    }
-}
-
-function loadHighlight(): boolean {
-    try {
-        return localStorage.getItem(HIGHLIGHT_KEY) !== "0";
-    } catch {
-        return true;
     }
 }
 
@@ -1381,19 +1371,10 @@ function Preview({ text, stale }: { text: string; stale: boolean }) {
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const [zoom, setZoom] = useState(ZOOM_FIT);
-    const [highlight, setHighlight] = useState(loadHighlight);
     const current = useRef<string | null>(null);
     const latest = useRef(0);
     const zoomBy = useCallback((dir: number) => setZoom((percent) => clampZoom(percent + dir * ZOOM_STEP)), []);
     const fit = useCallback(() => setZoom(ZOOM_FIT), []);
-    const toggleHighlight = () =>
-        setHighlight((on) => {
-            const next = !on;
-            try {
-                localStorage.setItem(HIGHLIGHT_KEY, next ? "1" : "0");
-            } catch {}
-            return next;
-        });
 
     const compile = useCallback(
         async (id: number) => {
@@ -1436,9 +1417,6 @@ function Preview({ text, stale }: { text: string; stale: boolean }) {
                     <Eye size={14} />
                     Preview
                 </span>
-                <button type="button" className="btn icon quiet highlight-toggle" aria-label="Highlight keywords" aria-pressed={highlight} title={HIGHLIGHT_HINT} onClick={toggleHighlight}>
-                    <Highlight size={14} />
-                </button>
                 <div className="zoom">
                     <button type="button" className="btn quiet icon" aria-label="Zoom out" disabled={zoom <= ZOOM_MIN} onClick={() => zoomBy(-1)}>
                         <Minus size={14} />
@@ -1472,7 +1450,7 @@ function Preview({ text, stale }: { text: string; stale: boolean }) {
                         </button>
                     </>
                 ) : pdf ? (
-                    <PdfView data={pdf} zoom={zoom} onZoom={zoomBy} onReset={fit} highlight={highlight} />
+                    <PdfView data={pdf} zoom={zoom} onZoom={zoomBy} onReset={fit} />
                 ) : null}
             </div>
         </>
