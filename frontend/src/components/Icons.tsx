@@ -277,15 +277,6 @@ export function ChevronRight(props: IconProps) {
     );
 }
 
-export function CollapseAll(props: IconProps) {
-    return (
-        <Icon {...props}>
-            <path d="m6 5 6 6 6-6" />
-            <path d="m6 19 6-6 6 6" />
-        </Icon>
-    );
-}
-
 export function Menu(props: IconProps) {
     return (
         <Icon {...props}>

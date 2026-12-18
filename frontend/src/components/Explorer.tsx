@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { FOLDER_NAME_MAX, type Folder, type ResumeSummary } from "../lib/api";
 import { FileTree } from "./FileTree";
-import { Check, CollapseAll, FilePlus, Folder as FolderIcon, FolderPlus, X } from "./Icons";
+import { Check, FilePlus, Folder as FolderIcon, FolderPlus, X } from "./Icons";
 
 interface ExplorerProps {
     folders: Folder[];
@@ -14,12 +14,11 @@ interface ExplorerProps {
     onToggleFolder: (id: string) => void;
     onOpen: (id: string) => void;
     onClose: () => void;
-    onCollapseAll: () => void;
     compact: boolean;
     footer?: ReactNode;
 }
 
-export function Explorer({ folders, rows, activeId, dirty, expanded, onCreateFolder, onNewFile, onToggleFolder, onOpen, onClose, onCollapseAll, compact, footer }: ExplorerProps) {
+export function Explorer({ folders, rows, activeId, dirty, expanded, onCreateFolder, onNewFile, onToggleFolder, onOpen, onClose, compact, footer }: ExplorerProps) {
     const [draftOpen, setDraftOpen] = useState(false);
     const [folderName, setFolderName] = useState("");
     const [folderError, setFolderError] = useState<string | null>(null);
@@ -92,9 +91,6 @@ export function Explorer({ folders, rows, activeId, dirty, expanded, onCreateFol
                     </button>
                     <button type="button" className="btn icon quiet explorer-action" aria-label="New folder" title="New folder" onClick={openDraft}>
                         <FolderPlus size={15} />
-                    </button>
-                    <button type="button" className="btn icon quiet explorer-action" aria-label="Collapse all folders" title="Collapse all" onClick={onCollapseAll}>
-                        <CollapseAll size={15} />
                     </button>
                 </div>
                 <button type="button" className="btn icon quiet explorer-action explorer-close" aria-label="Close explorer" title="Close explorer" onClick={onClose}>

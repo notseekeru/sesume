@@ -996,21 +996,7 @@ export default function ResumePage() {
             {(compact ? drawerOpen : explorerOpen) && (
                 <>
                     {compact && <button type="button" className="explorer-scrim" aria-label="Close explorer" tabIndex={-1} onClick={closeExplorer} />}
-                    <Explorer
-                        folders={folders}
-                        rows={rows}
-                        activeId={draft.id}
-                        dirty={dirty}
-                        expanded={expanded}
-                        onCreateFolder={makeFolder}
-                        onNewFile={newFileIn}
-                        onToggleFolder={toggleFolder}
-                        onOpen={(id) => void open(id)}
-                        onClose={closeExplorer}
-                        onCollapseAll={() => setExpanded(new Set())}
-                        compact={compact}
-                        footer={compactFooter}
-                    />
+                    <Explorer folders={folders} rows={rows} activeId={draft.id} dirty={dirty} expanded={expanded} onCreateFolder={makeFolder} onNewFile={newFileIn} onToggleFolder={toggleFolder} onOpen={(id) => void open(id)} onClose={closeExplorer} compact={compact} footer={compactFooter} />
                 </>
             )}
             <main className="stage" id="resume-content" tabIndex={-1}>
