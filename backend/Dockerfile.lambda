@@ -1,4 +1,4 @@
-FROM node:24-bookworm-slim@sha256:01d566e8d94d8c619591d78652babfccd3c6992a3dffa9ed5ab39e11cf6c70e9 AS build
+FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS build
 
 WORKDIR /app
 
@@ -10,7 +10,7 @@ COPY src ./src
 
 RUN npm run build && npm prune --omit=dev
 
-FROM public.ecr.aws/lambda/nodejs:24@sha256:80215a499a6ea4a9d3409cdb04fa4f80b43a9334a786e57a457f70c47cb0b791 AS prod
+FROM public.ecr.aws/lambda/nodejs:24@sha256:7614fb6a59bdd56e29b23f0fc05cf6a260e5553f7359ca38961e267d8aa01525 AS prod
 
 # The preview compiles LaTeX inside the function (src/latex.ts), and the Lambda base image is Amazon
 # Linux 2023, so the engine comes from the distribution rather than the Alpine set in Dockerfile.
